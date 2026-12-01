@@ -8,8 +8,10 @@ from django.views.decorators.csrf import csrf_exempt
 from .models import Conversation, Message, UserPreference, Memory
 from .services.llm import stream_llm
 from .services.context import get_user_context, build_system_prompt
-from .services.memory import extract_and_save
 from .services.analyser import analyse_and_update
+
+# How many recent messages to send to the LLM as short-term context.
+HISTORY_LIMIT = 40
 
 # ── Helpers ────────────────────────────────────────────────────────────────
 
@@ -118,10 +120,13 @@ class ChatView(LoginRequiredMixin, View):
             conv.save()
 
         # ── Build context ────────────────────────────────────────────────
-        # Last 40 messages to stay within context window
-        history = list(
-            conv.messages.order_by("created_at").values("role", "content")[:40]
-        )
+        # Take the NEWEST messages (descending), then flip back to chronological
+        # order, which is what the LLM expects. The current user message is
+        # already saved above, so it's always the last item.
+        recent = conv.messages.order_by("-created_at").values("role", "content")[
+            :HISTORY_LIMIT
+        ]
+        history = list(reversed(recent))
         ctx = get_user_context(user)
         system = build_system_prompt(ctx)
 
@@ -142,7 +147,8 @@ class ChatView(LoginRequiredMixin, View):
                         content=full_response,
                     )
                     conv.save()  # bump updated_at so it sorts to top
-                    extract_and_save(user, user_msg, full_response, conv)
+                    # Learn about the user from what THEY wrote (not the reply).
+                    analyse_and_update(user.id, user_msg, conv.id)
 
                 yield "data: [DONE]\n\n"
 
@@ -166,14 +172,12 @@ class PreferencesView(LoginRequiredMixin, View):
             data = {
                 "tone": p.tone,
                 "language": p.language,
-                "profession": p.profession,
                 "extra": p.extra,
             }
         except UserPreference.DoesNotExist:
             data = {
                 "tone": "balanced",
                 "language": "English",
-                "profession": "",
                 "extra": {},
             }
         return JsonResponse(data)
@@ -185,7 +189,6 @@ class PreferencesView(LoginRequiredMixin, View):
             defaults={
                 "tone": body.get("tone", "balanced"),
                 "language": body.get("language", "English"),
-                "profession": body.get("profession", ""),
                 "extra": body.get("extra", {}),
             },
         )

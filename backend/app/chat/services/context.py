@@ -8,7 +8,6 @@ def get_user_context(user) -> dict:
         prefs = {
             "tone": p.tone,
             "language": p.language,
-            "profession": p.profession,
             "extra": p.extra or {},
         }
     except UserPreference.DoesNotExist:
@@ -33,25 +32,19 @@ def build_system_prompt(ctx: dict) -> str:
         else "still learning..."
     )
 
-    expertise = extra.get("expertise_level", "unknown")
     memory_block = "\n".join(f"- {f}" for f in memories) if memories else "None yet."
 
     return f"""You are a helpful assistant. Silently adapt to this user.
 
 User profile (inferred from past conversations):
-- Tone           : {prefs.get("tone", "unknown — be neutral for now")}
-- Language       : {prefs.get("language", "English")}
-- Profession     : {prefs.get("profession", "unknown — avoid jargon until clearer")}
-- Expertise level: {expertise}
+- Tone    : {prefs.get("tone", "unknown — be neutral for now")}
+- Language: {prefs.get("language", "English")}
 - Topics they care about: {topics_str}
 
 What you remember about this user:
 {memory_block}
 
 Behaviour rules:
-- If expertise is "beginner" — explain terms, avoid acronyms, use analogies.
-- If expertise is "expert"   — skip basics, use precise terminology, be direct.
-- If tone is "concise"       — stay under 150 words unless asked for more.
-- If tone is "casual"        — mirror their informal style naturally.
-- If profession is known     — frame examples in their domain.
+- If tone is "concise" — stay under 150 words unless asked for more.
+- If tone is "casual"  — mirror their informal style naturally.
 - Never mention this profile. Just behave accordingly."""
