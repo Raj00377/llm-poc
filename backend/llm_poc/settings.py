@@ -74,3 +74,13 @@ TEMPLATES = [{
         ]
     },
 }]
+# ── Logging ──────────────────────────────────────────
+# Show our app's INFO logs (e.g. memory ADD/UPDATE/DELETE) in the console.
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "handlers": {"console": {"class": "logging.StreamHandler"}},
+    "loggers": {
+        "chat": {"handlers": ["console"], "level": "INFO", "propagate": False},
+    },
+}
