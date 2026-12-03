@@ -283,10 +283,8 @@ Why the special settings for background tasks:
 - [ ] Exclude sensitive attributes (health, religion, etc.) from inference, and let explicit settings override inferred ones.
 - [ ] Remove the debug `print`s in `analyser.py` and `llm.py` (they log full prompts and user messages) before deploying.
 
-**Cleanup**
-- [ ] Delete unused files from earlier versions: `components/ChatWindow.jsx` and `lib/djangoAdapter.js`. (`Thread.jsx`, `MarkDownText.jsx`, `TooltipIconButton.jsx`, `components/ui/` and `hooks/useChat.js` **are in use**, keep them.)
-
 **Done**
+- [x] Deleted unused `components/ChatWindow.jsx` and `lib/djangoAdapter.js`.
 - [x] Regenerate / Edit saved a duplicate user message and kept the old reply in history. The backend now matches the saved conversation to the screen (`services/history.py`).
 - [x] Chat history sent the *oldest* 40 messages instead of the newest.
 - [x] JSON from the LLM failed to parse when wrapped in fences; errors were silently ignored.
