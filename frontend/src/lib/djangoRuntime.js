@@ -9,12 +9,16 @@ function getCookie(name) {
 export function createDjangoAdapter(convId) {
   return {
     async *run({ messages, abortSignal }) {
-      const lastMessage = messages.at(-1);
-      const userText =
-        lastMessage?.content
-          ?.filter((c) => c.type === "text")
-          ?.map((c) => c.text)
-          ?.join("") ?? "";
+      // Send the whole conversation as shown on screen. After Regenerate or
+      // Edit this differs from what's saved, and the backend fixes its copy.
+      const shown = messages.map((m) => ({
+        role: m.role,
+        content:
+          m.content
+            ?.filter((c) => c.type === "text")
+            ?.map((c) => c.text)
+            ?.join("") ?? "",
+      }));
 
       const response = await fetch(`/api/chat/${convId}/`, {
         method: "POST",
@@ -24,7 +28,7 @@ export function createDjangoAdapter(convId) {
         },
         credentials: "include",
         signal: abortSignal,
-        body: JSON.stringify({ message: userText }),
+        body: JSON.stringify({ messages: shown }),
       });
 
       if (!response.ok) throw new Error(`HTTP ${response.status}`);

@@ -1,4 +1,5 @@
 import json
+from django.db import transaction
 from django.http import StreamingHttpResponse, JsonResponse
 from django.views import View
 from django.contrib.auth.mixins import LoginRequiredMixin
@@ -9,6 +10,7 @@ from .models import Conversation, Message, UserPreference, Memory
 from .services.llm import stream_llm
 from .services.context import get_user_context, build_system_prompt
 from .services.analyser import analyse_and_update
+from .services.history import clean_messages, same_start
 
 # How many recent messages to send to the LLM as short-term context.
 HISTORY_LIMIT = 40
@@ -87,8 +89,18 @@ class ChatView(LoginRequiredMixin, View):
 
     def post(self, request, conv_id):
         body = json.loads(request.body)
-        user_msg = body.get("message", "").strip()
         user = request.user
+
+        # New frontend: "messages" = the whole conversation as shown on screen.
+        # Older clients: "message" = only the new text.
+        shown = None
+        if "messages" in body:
+            shown = clean_messages(body["messages"])
+            if shown is None:
+                return json_error("messages is invalid")
+            user_msg = shown[-1]["content"]
+        else:
+            user_msg = body.get("message", "").strip()
 
         if not user_msg:
             return json_error("message is required")
@@ -111,8 +123,22 @@ class ChatView(LoginRequiredMixin, View):
 
             return StreamingHttpResponse(ack(), content_type="text/event-stream")
 
-        # ── Save user message ────────────────────────────────────────────
-        Message.objects.create(conversation=conv, role="user", content=user_msg)
+        # ── Make the saved conversation match the screen ─────────────────
+        saved = list(conv.messages.order_by("created_at"))
+        saved_plain = [{"role": m.role, "content": m.content} for m in saved]
+        if shown is None:
+            shown = saved_plain + [{"role": "user", "content": user_msg}]  # just add at the end
+
+        keep = same_start(saved_plain, shown)
+        with transaction.atomic():
+            # Delete what's no longer on screen (old reply, or an edited-away version)...
+            Message.objects.filter(id__in=[m.id for m in saved[keep:]]).delete()
+            # ...and save what's on screen but not saved yet (normally just the new message).
+            for m in shown[keep:]:
+                Message.objects.create(conversation=conv, role=m["role"], content=m["content"])
+
+        # Regenerate re-sends a message that's already saved: nothing new to learn from.
+        is_new_message = keep < len(shown)
 
         # Auto-title from first message
         if conv.title == "New Chat":
@@ -148,7 +174,8 @@ class ChatView(LoginRequiredMixin, View):
                     )
                     conv.save()  # bump updated_at so it sorts to top
                     # Learn about the user from what THEY wrote (not the reply).
-                    analyse_and_update(user.id, user_msg, conv.id)
+                    if is_new_message:
+                        analyse_and_update(user.id, user_msg, conv.id)
 
                 yield "data: [DONE]\n\n"
 
