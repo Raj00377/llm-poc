@@ -13,7 +13,7 @@ from .services.analyser import analyse_and_update
 from .services.history import clean_messages, same_start
 
 # How many recent messages to send to the LLM as short-term context.
-HISTORY_LIMIT = 40
+HISTORY_LIMIT = 10
 
 # ── Helpers ────────────────────────────────────────────────────────────────
 
