@@ -105,6 +105,7 @@ def ask_json(system: str, prompt: str):
     for attempt in (1, 2):
         try:
             answer = "".join(stream_llm(system, [{"role": "user", "content": prompt}], for_json=True))
+            logger.info(f"\nLLM answer: {answer}")  # Debugging
             return parse_llm_json(answer)
         except (LLMError, ValueError, requests.RequestException) as exc:
             logger.warning("LLM JSON call failed (attempt %d/2): %s", attempt, exc)
