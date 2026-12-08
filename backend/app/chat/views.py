@@ -11,6 +11,7 @@ from .services.llm import stream_llm
 from .services.context import get_user_context, build_system_prompt
 from .services.analyser import analyse_and_update
 from .services.history import clean_messages, same_start
+from .services.title import INSTRUCTION as TITLE_INSTRUCTION, NEW_TITLE, TitleSplitter
 
 # How many recent messages to send to the LLM as short-term context.
 HISTORY_LIMIT = 10
@@ -37,7 +38,7 @@ class ConversationListView(LoginRequiredMixin, View):
         return JsonResponse({"conversations": list(convs)})
 
     def post(self, request):
-        conv = Conversation.objects.create(user=request.user, title="New Chat")
+        conv = Conversation.objects.create(user=request.user, title=NEW_TITLE)
         return JsonResponse({"id": str(conv.id), "title": conv.title}, status=201)
 
 
@@ -107,7 +108,7 @@ class ChatView(LoginRequiredMixin, View):
 
         # Get or create conversation
         conv, _ = Conversation.objects.get_or_create(
-            id=conv_id, defaults={"user": user, "title": user_msg[:60]}
+            id=conv_id, defaults={"user": user, "title": NEW_TITLE}
         )
         if conv.user != user:
             return json_error("Forbidden", 403)
@@ -116,6 +117,9 @@ class ChatView(LoginRequiredMixin, View):
         if user_msg.lower().startswith("/remember "):
             fact = user_msg[10:].strip()
             Memory.objects.create(user=user, fact=fact, importance=9, source_conv=conv)
+            if conv.title == NEW_TITLE:  # no LLM reply here, so title it from the message
+                conv.title = user_msg[:60]
+                conv.save()
 
             def ack():
                 yield f"data: {json.dumps({'token': 'Got it — I will remember that.'})}\n\n"
@@ -140,10 +144,8 @@ class ChatView(LoginRequiredMixin, View):
         # Regenerate re-sends a message that's already saved: nothing new to learn from.
         is_new_message = keep < len(shown)
 
-        # Auto-title from first message
-        if conv.title == "New Chat":
-            conv.title = user_msg[:60]
-            conv.save()
+        # First message: the reply itself starts with a title (no extra LLM call).
+        want_title = conv.title == NEW_TITLE
 
         # ── Build context ────────────────────────────────────────────────
         # Take the NEWEST messages (descending), then flip back to chronological
@@ -154,15 +156,36 @@ class ChatView(LoginRequiredMixin, View):
         ]
         history = list(reversed(recent))
         ctx = get_user_context(user)
-        system = build_system_prompt(ctx)
+        system = build_system_prompt(ctx) + (TITLE_INSTRUCTION if want_title else "")
+
+        def title_event(title):
+            """Save the title (unless the user renamed it meanwhile) and tell the frontend."""
+            conv.title = title
+            Conversation.objects.filter(pk=conv.pk, title=NEW_TITLE).update(title=title)
+            return f"data: {json.dumps({'title': title})}\n\n"
 
         # ── Stream ───────────────────────────────────────────────────────
         def stream():
             full_response = ""
+            splitter = TitleSplitter() if want_title else None
+            title_sent = False
             try:
                 for token in stream_llm(system=system, messages=history):
-                    full_response += token
-                    yield f"data: {json.dumps({'token': token})}\n\n"
+                    if splitter:
+                        # Hold back the start of the reply until we know if it's a title.
+                        token = splitter.feed(token)
+                        if splitter.done and not title_sent:
+                            yield title_event(splitter.title or user_msg[:60])
+                            title_sent = True
+                    if token:
+                        full_response += token
+                        yield f"data: {json.dumps({'token': token})}\n\n"
+                if splitter and not title_sent:  # the reply ended while we were still waiting
+                    token = splitter.flush()
+                    yield title_event(splitter.title or user_msg[:60])
+                    if token:
+                        full_response += token
+                        yield f"data: {json.dumps({'token': token})}\n\n"
             except Exception as e:
                 yield f"data: {json.dumps({'error': str(e)})}\n\n"
             finally:
@@ -172,7 +195,7 @@ class ChatView(LoginRequiredMixin, View):
                         role="assistant",
                         content=full_response,
                     )
-                    conv.save()  # bump updated_at so it sorts to top
+                    conv.save(update_fields=["updated_at"])  # sort to top; never overwrite a rename
                     # Learn about the user from what THEY wrote (not the reply).
                     if is_new_message:
                         analyse_and_update(user.id, user_msg, conv.id)
