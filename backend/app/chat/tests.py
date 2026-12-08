@@ -1,7 +1,8 @@
 from django.test import SimpleTestCase
 
 from chat.services.history import clean_messages, same_start
-from chat.services.parsing import clean_memory_ops, clean_profile, parse_llm_json
+from chat.services.title import TitleSplitter
+from chat.services.parsing import MAX_CHANGES, clean_memory_ops, clean_profile, clean_title, parse_llm_json
 
 
 class ParseLlmJsonTests(SimpleTestCase):
@@ -35,27 +36,8 @@ class CleanProfileTests(SimpleTestCase):
         self.assertEqual(clean_profile(data), {})
 
     def test_keeps_valid_values_normalised(self):
-        data = {
-            "tone": "Casual",
-            "topics": ["Docker", "docker", "", None],
-            "facts": [
-                {"fact": "Uses Django", "why": "main skill", "importance": "8"},
-                {"fact": "Likes Rust", "importance": 99},
-                {"fact": "", "importance": 5},
-                "not a dict",
-            ],
-        }
-        self.assertEqual(
-            clean_profile(data),
-            {
-                "tone": "casual",
-                "topics": ["docker"],
-                "facts": [
-                    {"fact": "Uses Django", "importance": 8},
-                    {"fact": "Likes Rust", "importance": 10},
-                ],
-            },
-        )
+        data = {"tone": "Casual", "topics": ["Docker", "docker", "", None], "memory": []}
+        self.assertEqual(clean_profile(data), {"tone": "casual", "topics": ["docker"]})
 
     def test_non_dict_input(self):
         self.assertEqual(clean_profile(["not", "a", "dict"]), {})
@@ -63,13 +45,13 @@ class CleanProfileTests(SimpleTestCase):
 
 class CleanMemoryOpsTests(SimpleTestCase):
     def test_valid_operations_pass_through(self):
-        data = {"operations": [
+        data = {"memory": [
             {"why": "x", "op": "add", "fact": "Allergic to peanuts", "importance": 10},
             {"why": "x", "op": "UPDATE", "id": "2", "fact": "Moved to Berlin", "importance": 7},
             {"why": "x", "op": "DELETE", "id": 3},
         ]}
         self.assertEqual(
-            clean_memory_ops(data, n_existing=3, n_new=3),
+            clean_memory_ops(data, n_existing=3),
             [
                 {"op": "ADD", "fact": "Allergic to peanuts", "importance": 10},
                 {"op": "UPDATE", "id": 2, "fact": "Moved to Berlin", "importance": 7},
@@ -77,41 +59,105 @@ class CleanMemoryOpsTests(SimpleTestCase):
             ],
         )
 
+    def test_add_works_with_no_saved_memories(self):
+        data = {"memory": [{"op": "ADD", "fact": "Uses Django", "importance": "8"},
+                           {"op": "ADD", "fact": "Likes Rust", "importance": 99},
+                           {"op": "ADD", "fact": ""}]}
+        self.assertEqual(clean_memory_ops(data, n_existing=0), [
+            {"op": "ADD", "fact": "Uses Django", "importance": 8},
+            {"op": "ADD", "fact": "Likes Rust", "importance": 10},
+        ])
+
     def test_noop_and_unknown_ops_are_dropped(self):
-        data = {"operations": [{"op": "NOOP", "id": 1}, {"op": "MERGE", "id": 1}]}
-        self.assertEqual(clean_memory_ops(data, n_existing=1, n_new=2), [])
+        data = {"memory": [{"op": "NOOP", "id": 1}, {"op": "MERGE", "id": 1}]}
+        self.assertEqual(clean_memory_ops(data, n_existing=1), [])
 
     def test_invalid_ids_are_rejected(self):
-        data = {"operations": [
+        data = {"memory": [
             {"op": "DELETE", "id": 0},        # ids start at 1
             {"op": "DELETE", "id": 5},        # only 3 memories shown
             {"op": "DELETE", "id": True},     # bool is not an id
             {"op": "DELETE", "id": "abc"},
             {"op": "UPDATE", "id": 1},        # UPDATE without a fact
         ]}
-        self.assertEqual(clean_memory_ops(data, n_existing=3, n_new=5), [])
+        self.assertEqual(clean_memory_ops(data, n_existing=3), [])
 
     def test_same_memory_cannot_be_touched_twice(self):
-        data = {"operations": [
+        data = {"memory": [
             {"op": "UPDATE", "id": 1, "fact": "A", "importance": 5},
             {"op": "DELETE", "id": 1},
         ]}
         self.assertEqual(
-            clean_memory_ops(data, n_existing=1, n_new=2),
+            clean_memory_ops(data, n_existing=1),
             [{"op": "UPDATE", "id": 1, "fact": "A", "importance": 5}],
         )
 
-    def test_changes_are_capped_by_number_of_new_facts(self):
-        # 1 new fact may change at most 1 existing memory, even if the LLM
-        # tries to delete everything.
-        data = {"operations": [{"op": "DELETE", "id": i} for i in range(1, 6)]}
+    def test_changes_are_capped(self):
+        # Even if the LLM tries to delete everything, at most MAX_CHANGES go through.
+        data = {"memory": [{"op": "DELETE", "id": i} for i in range(1, 11)]}
         self.assertEqual(
-            clean_memory_ops(data, n_existing=5, n_new=1), [{"op": "DELETE", "id": 1}]
+            clean_memory_ops(data, n_existing=10),
+            [{"op": "DELETE", "id": i} for i in range(1, MAX_CHANGES + 1)],
         )
 
     def test_garbage_input(self):
-        self.assertEqual(clean_memory_ops("nope", n_existing=3, n_new=1), [])
-        self.assertEqual(clean_memory_ops({"operations": "nope"}, n_existing=3, n_new=1), [])
+        self.assertEqual(clean_memory_ops("nope", n_existing=3), [])
+        self.assertEqual(clean_memory_ops({"memory": "nope"}, n_existing=3), [])
+
+
+class CleanTitleTests(SimpleTestCase):
+    def test_tidies_title(self):
+        self.assertEqual(clean_title(' "Speeding up\nDjango queries." '), "Speeding up Django queries")
+        self.assertEqual(clean_title("**Peanut-free snacks**"), "Peanut-free snacks")
+
+    def test_long_title_is_cut_at_a_word(self):
+        title = clean_title("word " * 30)
+        self.assertLessEqual(len(title), 60)
+        self.assertTrue(title.endswith("word"))
+
+    def test_empty_or_invalid(self):
+        for value in (None, "", "   ", "null", 42, '""'):
+            self.assertIsNone(clean_title(value))
+
+
+class TitleSplitterTests(SimpleTestCase):
+    def run_stream(self, reply, size=3):
+        """Feed the reply in small pieces, like a real stream."""
+        splitter = TitleSplitter()
+        shown = "".join(splitter.feed(reply[i:i + size]) for i in range(0, len(reply), size))
+        return shown + splitter.flush(), splitter.title
+
+    def test_title_is_taken_off_the_reply(self):
+        shown, title = self.run_stream("<title>Speeding up Django queries</title>\nUse select_related.")
+        self.assertEqual(title, "Speeding up Django queries")
+        self.assertEqual(shown, "Use select_related.")
+
+    def test_line_break_after_title_arrives_separately(self):
+        splitter = TitleSplitter()
+        pieces = ["<title>Rain", "</title>", "\n", "\n", "Soft drops"]
+        self.assertEqual("".join(splitter.feed(p) for p in pieces), "Soft drops")
+        self.assertEqual(splitter.title, "Rain")
+
+    def test_leading_whitespace_is_allowed(self):
+        shown, title = self.run_stream("\n <title>Snacks</title>Try roasted chana.")
+        self.assertEqual((shown, title), ("Try roasted chana.", "Snacks"))
+
+    def test_reply_without_title_is_unchanged(self):
+        reply = "Sure! Here are some ideas."
+        self.assertEqual(self.run_stream(reply), (reply, None))
+
+    def test_reply_starting_with_other_tag_is_unchanged(self):
+        reply = "<table>not a title</table>"
+        self.assertEqual(self.run_stream(reply), (reply, None))
+
+    def test_missing_closing_tag_drops_the_tag(self):
+        shown, title = self.run_stream("<title>" + "x" * 300)
+        self.assertIsNone(title)
+        self.assertEqual(shown, "x" * 300)
+
+    def test_short_reply_that_ends_early(self):
+        self.assertEqual(self.run_stream("<ti"), ("<ti", None))
+        self.assertEqual(self.run_stream("<title>Hi"), ("Hi", None))
 
 
 class HistoryTests(SimpleTestCase):
