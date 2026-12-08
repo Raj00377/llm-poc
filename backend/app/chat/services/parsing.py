@@ -47,8 +47,11 @@ def _importance(value) -> int:
     return 5 if n is None else max(1, min(10, n))
 
 
+MAX_CHANGES = 3  # most updates/deletes one message may cause
+
+
 def clean_profile(data) -> dict:
-    """Keep only valid tone / language / topics / facts. Drop everything else."""
+    """Keep only valid tone / language / topics. Drop everything else."""
     if not isinstance(data, dict):
         return {}
     out = {}
@@ -67,18 +70,10 @@ def clean_profile(data) -> dict:
         if topics:
             out["topics"] = topics
 
-    facts = [
-        {"fact": _text(f.get("fact")), "importance": _importance(f.get("importance"))}
-        for f in data.get("facts") or []
-        if isinstance(f, dict) and _text(f.get("fact"))
-    ]
-    if facts:
-        out["facts"] = facts
-
     return out
 
 
-def clean_memory_ops(data, n_existing: int, n_new: int) -> list[dict]:
+def clean_memory_ops(data, n_existing: int) -> list[dict]:
     """
     Check the LLM's memory decisions before we change the database.
 
@@ -87,10 +82,10 @@ def clean_memory_ops(data, n_existing: int, n_new: int) -> list[dict]:
             {"op": "DELETE", "id"}
     Drops NOOPs and anything invalid. Safety rules:
       - ids must be in the list we showed the LLM (1..n_existing)
-      - each existing memory can be changed only once
-      - at most one change per new fact, so a confused LLM can't wipe everything
+      - each saved memory can be changed only once
+      - at most MAX_CHANGES updates/deletes, so a confused LLM can't wipe everything
     """
-    ops = data.get("operations") if isinstance(data, dict) else None
+    ops = data.get("memory") if isinstance(data, dict) else None
     if not isinstance(ops, list):
         return []
 
@@ -107,7 +102,7 @@ def clean_memory_ops(data, n_existing: int, n_new: int) -> list[dict]:
             out.append({"op": "ADD", "fact": fact, "importance": _importance(op.get("importance"))})
             continue
 
-        if kind not in ("UPDATE", "DELETE") or len(changed_ids) >= n_new:
+        if kind not in ("UPDATE", "DELETE") or len(changed_ids) >= MAX_CHANGES:
             continue
         mem_id = _number(op.get("id"))
         if mem_id is None or not 1 <= mem_id <= n_existing or mem_id in changed_ids:
@@ -122,3 +117,18 @@ def clean_memory_ops(data, n_existing: int, n_new: int) -> list[dict]:
             changed_ids.add(mem_id)
 
     return out
+
+
+TITLE_MAX = 60
+
+
+def clean_title(value) -> str | None:
+    """Tidy an LLM-written title: one line, no quotes or full stop, at most 60 characters."""
+    title = _text(value)
+    if not title:
+        return None
+    title = " ".join(title.split())  # one line, single spaces
+    title = title.strip("\"'`*# ").rstrip(".")
+    if len(title) > TITLE_MAX:
+        title = title[:TITLE_MAX].rsplit(" ", 1)[0]  # cut at a word boundary
+    return title or None
