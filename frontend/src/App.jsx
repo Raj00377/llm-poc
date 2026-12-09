@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useCallback } from "react";
 import { AssistantRuntimeProvider, useLocalRuntime } from "@assistant-ui/react";
 import { Thread } from "./components/Thread";
 import { Sidebar } from "./components/Sidebar";
@@ -9,8 +9,11 @@ import { useChat } from "./hooks/useChat";
 import { LoadingSpinner } from "#components/assistant-ui/elements/Loader";
 
 /* ── Per-conversation chat panel ─────────────────────────────────── */
-function ChatApp({ convId }) {
-  const adapter = useMemo(() => createDjangoAdapter(convId), [convId]);
+function ChatApp({ convId, onReplyDone }) {
+  const adapter = useMemo(
+    () => createDjangoAdapter(convId, onReplyDone),
+    [convId, onReplyDone],
+  );
 
   const { messages, send, streaming, error, loadMessages, loading } =
     useChat(convId);
@@ -45,13 +48,30 @@ function ChatRuntime({ adapter, messages }) {
 export default function App() {
   const { user, loading, login, register, logout } = useAuth();
   const [convId, setConvId] = useState(null);
-  const [refreshKey, setRefreshKey] = useState(0);
+  const [conversations, setConversations] = useState([]);
 
-  // Re-fetch sidebar after every new message (title updates)
-  const handleConvSelect = (id) => {
-    setConvId(id);
-    setRefreshKey((k) => k + 1);
-  };
+  const loadConversations = useCallback(async () => {
+    const res = await fetch("/api/conversations/", { credentials: "include" });
+    const data = await res.json();
+    setConversations(data.conversations || []);
+  }, []);
+
+  // Load the thread list after login and when switching threads.
+  useEffect(() => {
+    if (user) loadConversations();
+  }, [user, convId, loadConversations]);
+
+  // A reply finished: move its thread to the top, with the new title if it got one.
+  const handleReplyDone = useCallback((id, title) => {
+    setConversations((list) => {
+      const conv = list.find((c) => c.id === id);
+      if (!conv) return list;
+      return [
+        { ...conv, title: title ?? conv.title },
+        ...list.filter((c) => c !== conv),
+      ];
+    });
+  }, []);
 
   if (loading)
     return (
@@ -66,17 +86,18 @@ export default function App() {
     <div className="flex h-screen overflow-hidden chat-bg">
       {/* Sidebar — our custom REST-backed thread list */}
       <Sidebar
+        conversations={conversations}
         activeConvId={convId}
-        onSelect={handleConvSelect}
-        onNew={handleConvSelect}
+        onSelect={setConvId}
+        onNew={setConvId}
+        onReload={loadConversations}
         onLogout={logout}
-        refreshKey={refreshKey}
       />
 
       {/* Main chat area */}
       <main className="flex flex-1 flex-col overflow-hidden">
         {convId ? (
-          <ChatApp key={convId} convId={convId} />
+          <ChatApp key={convId} convId={convId} onReplyDone={handleReplyDone} />
         ) : (
           <div className="flex flex-1 flex-col items-center justify-center gap-4 text-[#555]">
             <span className="text-5xl">✦</span>

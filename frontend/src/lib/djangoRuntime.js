@@ -6,7 +6,9 @@ function getCookie(name) {
     ?.split("=")[1];
 }
 
-export function createDjangoAdapter(convId) {
+// onDone(convId, title) is called when a reply has finished. `title` is set only
+// when the backend gave the conversation a new title (its first reply).
+export function createDjangoAdapter(convId, onDone) {
   return {
     async *run({ messages, abortSignal }) {
       // Send the whole conversation as shown on screen. After Regenerate or
@@ -37,6 +39,7 @@ export function createDjangoAdapter(convId) {
       const decoder = new TextDecoder();
       let fullText = "";
       let buffer = "";
+      let title;
 
       while (true) {
         const { done, value } = await reader.read();
@@ -49,9 +52,13 @@ export function createDjangoAdapter(convId) {
         for (const line of lines) {
           if (!line.startsWith("data: ")) continue;
           const data = line.slice(6).trim();
-          if (data === "[DONE]") return;
+          if (data === "[DONE]") {
+            onDone?.(convId, title);
+            return;
+          }
           try {
             const parsed = JSON.parse(data);
+            if (parsed.title) title = parsed.title;
             if (parsed.token) {
               fullText += parsed.token;
               yield { content: [{ type: "text", text: fullText }] };

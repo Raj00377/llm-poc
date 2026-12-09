@@ -9,7 +9,7 @@
  *
  * This component gives us the same UX using our existing API.
  */
-import { useState, useEffect } from "react"
+import { useState } from "react"
 import { PlusIcon, MessageSquareIcon, Trash2Icon, LogOutIcon } from "lucide-react"
 import { cn } from "../lib/utils"
 
@@ -17,17 +17,9 @@ function getCookie(name) {
   return document.cookie.split("; ").find(r => r.startsWith(name + "="))?.split("=")[1]
 }
 
-export function Sidebar({ activeConvId, onSelect, onNew, onLogout, refreshKey }) {
-  const [conversations, setConversations] = useState([])
-  const [hoveredId,     setHoveredId]     = useState(null)
-
-  const load = async () => {
-    const res  = await fetch("/api/conversations/", { credentials: "include" })
-    const data = await res.json()
-    setConversations(data.conversations || [])
-  }
-
-  useEffect(() => { load() }, [activeConvId, refreshKey])
+// The thread list itself lives in App (it is also updated when a reply finishes).
+export function Sidebar({ conversations, activeConvId, onSelect, onNew, onReload, onLogout }) {
+  const [hoveredId, setHoveredId] = useState(null)
 
   const newChat = async () => {
     const res  = await fetch("/api/conversations/", {
@@ -45,7 +37,7 @@ export function Sidebar({ activeConvId, onSelect, onNew, onLogout, refreshKey })
       headers: { "X-CSRFToken": getCookie("csrftoken") },
     })
     if (id === activeConvId) onNew(null)
-    load()
+    onReload()
   }
 
   return (
@@ -84,6 +76,7 @@ export function Sidebar({ activeConvId, onSelect, onNew, onLogout, refreshKey })
               onClick={() => onSelect(c.id)}
               onMouseEnter={() => setHoveredId(c.id)}
               onMouseLeave={() => setHoveredId(null)}
+              title={c.title || "New Thread"}
               className={cn(
                 "group flex items-center gap-1 rounded-lg transition-colors cursor-pointer",
                 isActive
