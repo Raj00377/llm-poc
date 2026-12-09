@@ -7,6 +7,8 @@ On the first message we ask the model to start its reply with
 TitleSplitter takes that line off the start of the stream, so the user never sees it.
 If the model doesn't write it, the reply passes through unchanged.
 """
+from itertools import chain
+
 from chat.services.parsing import clean_title
 
 NEW_TITLE = "New Chat"  # title of a conversation that hasn't got a real one yet
@@ -24,48 +26,54 @@ MAX_WAIT = 200  # characters to wait for </title> before giving up
 
 
 class TitleSplitter:
-    """Feed it the streamed reply piece by piece; it returns the text to show."""
+    """Wraps the streamed reply and takes the title off its start.
 
-    def __init__(self):
-        self.buffer = ""
-        self.done = False
+        reply = TitleSplitter(stream_llm(...))
+        for text in reply:   # the reply without the title
+            ...
+        reply.title          # the title, or None if the model didn't write one
+    """
+
+    def __init__(self, tokens):
+        self.tokens = tokens
         self.title = None
-        self.skip_space = False  # drop the line break that follows the title
 
-    def feed(self, piece: str) -> str:
-        if self.done:
-            if self.skip_space:
+    def __iter__(self):
+        tokens = iter(self.tokens)
+
+        # 1. Hold back the start of the reply until we know if it begins with a title.
+        head = ""
+        for piece in tokens:
+            head += piece
+            if _can_decide(head):
+                break
+        text, skip_space = self._take_title(head)
+
+        # 2. Pass the rest through, dropping the line break that follows a title.
+        for piece in chain([text], tokens):
+            if skip_space:
                 piece = piece.lstrip()
-                self.skip_space = not piece
-            return piece
-        self.buffer += piece
-        start = self.buffer.lstrip()
+                skip_space = not piece
+            if piece:
+                yield piece
 
-        # Still too short to tell: wait for more.
-        if len(start) < len(OPEN) and OPEN.startswith(start):
-            return ""
-        # The reply doesn't start with a title: show everything as it is.
+    def _take_title(self, head):
+        """Return (reply text without the title, whether a title was removed)."""
+        start = head.lstrip()
         if not start.startswith(OPEN):
-            return self._finish(self.buffer)
+            return head, False
+        inside, found, rest = start[len(OPEN):].partition(CLOSE)
+        if not found:  # no closing tag: drop the tag, keep the text
+            return inside, False
+        self.title = clean_title(inside)
+        return rest, True
 
-        end = start.find(CLOSE)
-        if end == -1:
-            if len(start) > MAX_WAIT:  # no closing tag: drop the tag, keep the text
-                return self._finish(start[len(OPEN):])
-            return ""
-        self.title = clean_title(start[len(OPEN):end])
-        rest = start[end + len(CLOSE):].lstrip()
-        self.skip_space = not rest
-        return self._finish(rest)
 
-    def flush(self) -> str:
-        """Call when the stream ends: returns anything still held back."""
-        if self.done:
-            return ""
-        start = self.buffer.lstrip()
-        return self._finish(start[len(OPEN):] if start.startswith(OPEN) else self.buffer)
-
-    def _finish(self, text: str) -> str:
-        self.done = True
-        self.buffer = ""
-        return text
+def _can_decide(head):
+    """True once the start of the reply shows whether there is a title."""
+    start = head.lstrip()
+    if OPEN.startswith(start):  # still too short to tell (e.g. "<ti")
+        return False
+    if not start.startswith(OPEN):  # no title
+        return True
+    return CLOSE in start or len(start) > MAX_WAIT

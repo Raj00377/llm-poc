@@ -23,6 +23,14 @@ def json_error(msg, status=400):
     return JsonResponse({"error": msg}, status=status)
 
 
+def sse(data):
+    """One server-sent event line, e.g. data: {"token": "Hi"}"""
+    return f"data: {json.dumps(data)}\n\n"
+
+
+DONE = "data: [DONE]\n\n"
+
+
 # ── Conversations ──────────────────────────────────────────────────────────
 
 
@@ -117,13 +125,16 @@ class ChatView(LoginRequiredMixin, View):
         if user_msg.lower().startswith("/remember "):
             fact = user_msg[10:].strip()
             Memory.objects.create(user=user, fact=fact, importance=9, source_conv=conv)
+            new_title = None
             if conv.title == NEW_TITLE:  # no LLM reply here, so title it from the message
-                conv.title = user_msg[:60]
+                conv.title = new_title = user_msg[:60]
                 conv.save()
 
             def ack():
-                yield f"data: {json.dumps({'token': 'Got it — I will remember that.'})}\n\n"
-                yield "data: [DONE]\n\n"
+                yield sse({"token": "Got it — I will remember that."})
+                if new_title:
+                    yield sse({"title": new_title})
+                yield DONE
 
             return StreamingHttpResponse(ack(), content_type="text/event-stream")
 
@@ -158,36 +169,24 @@ class ChatView(LoginRequiredMixin, View):
         ctx = get_user_context(user)
         system = build_system_prompt(ctx) + (TITLE_INSTRUCTION if want_title else "")
 
-        def title_event(title):
-            """Save the title (unless the user renamed it meanwhile) and tell the frontend."""
-            conv.title = title
-            Conversation.objects.filter(pk=conv.pk, title=NEW_TITLE).update(title=title)
-            return f"data: {json.dumps({'title': title})}\n\n"
-
         # ── Stream ───────────────────────────────────────────────────────
         def stream():
             full_response = ""
-            splitter = TitleSplitter() if want_title else None
-            title_sent = False
+            reply = stream_llm(system=system, messages=history)
+            if want_title:
+                reply = TitleSplitter(reply)  # takes the <title> line off the reply
             try:
-                for token in stream_llm(system=system, messages=history):
-                    if splitter:
-                        # Hold back the start of the reply until we know if it's a title.
-                        token = splitter.feed(token)
-                        if splitter.done and not title_sent:
-                            yield title_event(splitter.title or user_msg[:60])
-                            title_sent = True
-                    if token:
-                        full_response += token
-                        yield f"data: {json.dumps({'token': token})}\n\n"
-                if splitter and not title_sent:  # the reply ended while we were still waiting
-                    token = splitter.flush()
-                    yield title_event(splitter.title or user_msg[:60])
-                    if token:
-                        full_response += token
-                        yield f"data: {json.dumps({'token': token})}\n\n"
+                for token in reply:
+                    full_response += token
+                    yield sse({"token": token})
+
+                if want_title:
+                    title = reply.title or user_msg[:60]
+                    # Save it, unless the user renamed the conversation meanwhile.
+                    Conversation.objects.filter(pk=conv.pk, title=NEW_TITLE).update(title=title)
+                    yield sse({"title": title})  # lets the sidebar show it right away
             except Exception as e:
-                yield f"data: {json.dumps({'error': str(e)})}\n\n"
+                yield sse({"error": str(e)})
             finally:
                 if full_response:
                     Message.objects.create(
@@ -200,7 +199,7 @@ class ChatView(LoginRequiredMixin, View):
                     if is_new_message:
                         analyse_and_update(user.id, user_msg, conv.id)
 
-                yield "data: [DONE]\n\n"
+                yield DONE
 
         response = StreamingHttpResponse(stream(), content_type="text/event-stream")
         response["Cache-Control"] = "no-cache"

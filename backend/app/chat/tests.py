@@ -121,11 +121,13 @@ class CleanTitleTests(SimpleTestCase):
 
 
 class TitleSplitterTests(SimpleTestCase):
+    def run_pieces(self, pieces):
+        reply = TitleSplitter(pieces)
+        return "".join(reply), reply.title
+
     def run_stream(self, reply, size=3):
-        """Feed the reply in small pieces, like a real stream."""
-        splitter = TitleSplitter()
-        shown = "".join(splitter.feed(reply[i:i + size]) for i in range(0, len(reply), size))
-        return shown + splitter.flush(), splitter.title
+        """Send the reply in small pieces, like a real stream."""
+        return self.run_pieces(reply[i:i + size] for i in range(0, len(reply), size))
 
     def test_title_is_taken_off_the_reply(self):
         shown, title = self.run_stream("<title>Speeding up Django queries</title>\nUse select_related.")
@@ -133,10 +135,11 @@ class TitleSplitterTests(SimpleTestCase):
         self.assertEqual(shown, "Use select_related.")
 
     def test_line_break_after_title_arrives_separately(self):
-        splitter = TitleSplitter()
         pieces = ["<title>Rain", "</title>", "\n", "\n", "Soft drops"]
-        self.assertEqual("".join(splitter.feed(p) for p in pieces), "Soft drops")
-        self.assertEqual(splitter.title, "Rain")
+        self.assertEqual(self.run_pieces(pieces), ("Soft drops", "Rain"))
+
+    def test_empty_reply(self):
+        self.assertEqual(self.run_pieces([]), ("", None))
 
     def test_leading_whitespace_is_allowed(self):
         shown, title = self.run_stream("\n <title>Snacks</title>Try roasted chana.")
