@@ -15,8 +15,7 @@ class UserPreference(models.Model):
     user       = models.OneToOneField(User, on_delete=models.CASCADE, related_name="preferences")
     tone       = models.CharField(max_length=50, choices=TONE_CHOICES, default="balanced")
     language   = models.CharField(max_length=50, default="English")
-    profession = models.CharField(max_length=100, blank=True)
-    extra      = models.JSONField(default=dict, blank=True)
+    extra     = models.JSONField(default=dict, blank=True)
 
     class Meta:
         db_table = "user_preferences"
