@@ -17,9 +17,23 @@ function getCookie(name) {
   return document.cookie.split("; ").find(r => r.startsWith(name + "="))?.split("=")[1]
 }
 
+// Sidebar width limits, in pixels. Drag the right edge to resize; double-click it to reset.
+const MIN_WIDTH = 200
+const MAX_WIDTH = 480
+const DEFAULT_WIDTH = 256
+
 // The thread list itself lives in App (it is also updated when a reply finishes).
 export function Sidebar({ conversations, activeConvId, onSelect, onNew, onReload, onLogout }) {
   const [hoveredId, setHoveredId] = useState(null)
+  const [width, setWidth] = useState(DEFAULT_WIDTH)
+
+  // Pointer capture: the handle keeps getting mouse events even when the mouse leaves it.
+  const startResize = (e) => e.currentTarget.setPointerCapture(e.pointerId)
+
+  const resize = (e) => {
+    if (!e.currentTarget.hasPointerCapture(e.pointerId)) return   // not dragging
+    setWidth(Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, e.clientX)))
+  }
 
   const newChat = async () => {
     const res  = await fetch("/api/conversations/", {
@@ -41,7 +55,20 @@ export function Sidebar({ conversations, activeConvId, onSelect, onNew, onReload
   }
 
   return (
-    <aside className="flex h-full w-64 min-w-64 flex-col border-r border-black/8 bg-white">
+    <aside
+      style={{ width }}
+      className="relative flex h-full shrink-0 flex-col border-r border-black/8 bg-white"
+    >
+      {/* Resize handle on the right edge */}
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        title="Drag to resize, double-click to reset"
+        onPointerDown={startResize}
+        onPointerMove={resize}
+        onDoubleClick={() => setWidth(DEFAULT_WIDTH)}
+        className="absolute -right-1 top-0 z-10 h-full w-2 cursor-col-resize touch-none select-none transition-colors hover:bg-primary-accent"
+      />
 
       {/* Header */}
       <div className="flex items-center px-4 py-3.5 border-b border-black/8">
