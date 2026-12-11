@@ -1,0 +1,35 @@
+# Deploy: runs the app on the VM from Docker Hub images.
+# For development, use docker-compose.yml instead.
+#
+# Needs DOCKERHUB_USER in .env (your Docker Hub username).
+# TAG is the version. We use the short git commit id, e.g. backend-c4a9947.
+#
+#   On your Mac:  TAG=vx.x.x docker compose -f docker-compose.deploy.yml build --push
+#   On the VM:    set TAG=vx.x.x in .env, then
+#                 docker compose -f docker-compose.deploy.yml pull
+#                 docker compose -f docker-compose.deploy.yml up -d
+services:
+  backend:
+    image: ${DOCKERHUB_USER:?add it to .env}/llm-poc:backend-${TAG:?set the version to use}
+    build: # used on your Mac only
+      context: ./backend
+
+    command: python3 manage.py runserver 0.0.0.0:8000
+    env_file:
+      - .env
+    environment:
+      - DJANGO_DEBUG=False
+      - LLM_API_URL=http://host.docker.internal:11434/api/chat
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped # start again after a crash or reboot
+
+  frontend:
+    image: ${DOCKERHUB_USER:?add it to .env}/llm-poc:frontend-${TAG:?set the version to use}
+    build: # used on your Mac only
+      context: ./frontend
+    ports:
+      - "5173:5173"
+    depends_on:
+      - backend
+    restart: unless-stopped
