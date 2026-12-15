@@ -22,7 +22,7 @@ export function createDjangoAdapter(convId, onDone) {
             ?.join("") ?? "",
       }));
 
-      const response = await fetch(`/api/chat/${convId}/`, {
+      const response = await fetch(`/llm-poc-api/chat/${convId}/`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",

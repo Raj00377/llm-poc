@@ -46,12 +46,12 @@ function ChatRuntime({ adapter, messages }) {
 
 /* ── Root app ────────────────────────────────────────────────────── */
 export default function App() {
-  const { user, loading, login, register, logout } = useAuth();
+  const { user, loading, login, logout } = useAuth();
   const [convId, setConvId] = useState(null);
   const [conversations, setConversations] = useState([]);
 
   const loadConversations = useCallback(async () => {
-    const res = await fetch("/api/conversations/", { credentials: "include" });
+    const res = await fetch("/llm-poc-api/conversations/", { credentials: "include" });
     const data = await res.json();
     setConversations(data.conversations || []);
   }, []);
@@ -80,7 +80,7 @@ export default function App() {
       </div>
     );
 
-  if (!user) return <AuthPage onLogin={login} onRegister={register} />;
+  if (!user) return <AuthPage onLogin={login} />;
 
   return (
     <div className="flex h-screen overflow-hidden chat-bg">

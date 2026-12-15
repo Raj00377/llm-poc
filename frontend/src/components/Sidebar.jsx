@@ -36,7 +36,7 @@ export function Sidebar({ conversations, activeConvId, onSelect, onNew, onReload
   }
 
   const newChat = async () => {
-    const res  = await fetch("/api/conversations/", {
+    const res  = await fetch("/llm-poc-api/conversations/", {
       method: "POST", credentials: "include",
       headers: { "X-CSRFToken": getCookie("csrftoken") },
     })
@@ -46,7 +46,7 @@ export function Sidebar({ conversations, activeConvId, onSelect, onNew, onReload
 
   const deleteConv = async (e, id) => {
     e.stopPropagation()
-    await fetch(`/api/conversations/${id}/`, {
+    await fetch(`/llm-poc-api/conversations/${id}/`, {
       method: "DELETE", credentials: "include",
       headers: { "X-CSRFToken": getCookie("csrftoken") },
     })

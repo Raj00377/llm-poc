@@ -1,33 +1,22 @@
 import { useState } from "react"
 
-export function AuthPage({ onLogin, onRegister }) {
-  const [mode,     setMode]     = useState("login")   // "login" | "register"
+export function AuthPage({ onLogin }) {
   const [username, setUsername] = useState("")
   const [password, setPassword] = useState("")
-  const [error,    setError]    = useState("")
+  const [error, setError] = useState("")
 
   const submit = async () => {
     setError("")
-    const fn     = mode === "login" ? onLogin : onRegister
-    const result = await fn(username, password)
-    if (!result.ok) setError(result.error || "Something went wrong")
+    const result = await onLogin(username, password)
+    if (!result.ok) {
+      setError(result.error || "Something went wrong")
+    }
   }
 
   return (
     <div style={styles.page}>
       <div style={styles.card}>
         <h1 style={styles.title}>💬 AI Module</h1>
-
-        <div style={styles.tabs}>
-          <button
-            style={{ ...styles.tab, ...(mode === "login"    ? styles.activeTab : {}) }}
-            onClick={() => setMode("login")}
-          >Sign in</button>
-          <button
-            style={{ ...styles.tab, ...(mode === "register" ? styles.activeTab : {}) }}
-            onClick={() => setMode("register")}
-          >Register</button>
-        </div>
 
         <input
           style={styles.input}
@@ -47,7 +36,7 @@ export function AuthPage({ onLogin, onRegister }) {
         {error && <p style={styles.error}>{error}</p>}
 
         <button style={styles.btn} onClick={submit}>
-          {mode === "login" ? "Sign in" : "Create account"}
+          Sign in
         </button>
       </div>
     </div>
