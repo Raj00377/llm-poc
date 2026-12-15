@@ -12,10 +12,13 @@ export default defineConfig({
   server: {
     host: "0.0.0.0", // required for Docker
     port: 5173,
+    
     proxy: {
-      "/api": {
-        target: "http://backend:8000", // "backend" = docker-compose service name
+      "/llm-poc-api": {
+        target: "http://backend:8000", // IF USING LOCAL DOCKER "backend" = docker-compose service name
+        // target: "https://eli-dev.throughput.ai", // IF USING ELI-DEV
         changeOrigin: true,
+        secure: true,
       },
     },
   },
