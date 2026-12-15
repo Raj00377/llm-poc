@@ -31,6 +31,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "chat.middleware.PrimaryUserMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
@@ -46,7 +47,10 @@ DATABASES = {
         "PASSWORD": os.environ["DB_PASSWORD"],
         "HOST":     os.environ["DB_HOST"],
         "PORT":     os.environ.get("DB_PORT", "5432"),
-        "OPTIONS":  {"sslmode": "require"},  # Supabase requires SSL
+        "OPTIONS":  {
+              "sslmode": "require",
+              "options": "-c search_path=llm_poc",
+        },
     }
 }
 
@@ -84,3 +88,7 @@ LOGGING = {
         "chat": {"handlers": ["console"], "level": "INFO", "propagate": False},
     },
 }
+
+AUTHENTICATION_BACKENDS = [
+    "chat.authentication.PrimaryUserBackend",
+]
