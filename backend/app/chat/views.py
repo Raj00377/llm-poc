@@ -275,14 +275,15 @@ class LoginView(View):
     """POST /api/auth/login/   { "username": "...", "password": "..." }"""
 
     def post(self, request):
-        from django.contrib.auth import authenticate, login
+        from django.contrib.auth import authenticate
 
         body = json.loads(request.body)
         username = body.get("username", "")
         password = body.get("password", "")
         user = authenticate(request, username=username, password=password)
         if user:
-            login(request, user)
+            request.session.cycle_key()
+            request.session["primary_user_id"] = str(user.user_id)
             return JsonResponse({"status": "ok", "username": user.username})
         return json_error("Invalid credentials", 401)
 
@@ -292,35 +293,17 @@ class LogoutView(LoginRequiredMixin, View):
     """POST /api/auth/logout/"""
 
     def post(self, request):
-        from django.contrib.auth import logout
-
-        logout(request)
+        request.session.flush()
         return JsonResponse({"status": "logged out"})
 
 
 @method_decorator(csrf_exempt, name="dispatch")
 class RegisterView(View):
-    """POST /api/auth/register/  { "username": "...", "password": "..." }"""
-
     def post(self, request):
-        from django.contrib.auth import authenticate, login
-        from django.contrib.auth.models import User
-
-        body = json.loads(request.body)
-        username = body.get("username", "").strip()
-        password = body.get("password", "").strip()
-
-        if not username or not password:
-            return json_error("username and password required")
-        if User.objects.filter(username=username).exists():
-            return json_error("Username already taken")
-
-        user = User.objects.create_user(username=username, password=password)
-        login(request, user)
-        return JsonResponse(
-            {"status": "created", "username": user.username}, status=201
+        return json_error(
+            "Registration is disabled. Please register through the Primary App.",
+            403
         )
-
 
 @method_decorator(csrf_exempt, name="dispatch")
 class MeView(LoginRequiredMixin, View):
