@@ -103,20 +103,6 @@ function UserMessage() {
         <div className="bg-primary-accent rounded-md text-foreground peer px-4 py-2 wrap-break-word empty:hidden">
           <MessagePrimitive.Content />
         </div>
-        {/* Edit button on hover */}
-        <div className="absolute start-0 top-1/2 -translate-x-full -translate-y-1/2 pe-2 peer-empty:hidden">
-          <ActionBarPrimitive.Root
-            hideWhenRunning
-            autohide="not-last"
-            className="flex flex-col items-end"
-          >
-            <ActionBarPrimitive.Edit asChild>
-              <TooltipIconButton tooltip="Edit">
-                <PencilIcon />
-              </TooltipIconButton>
-            </ActionBarPrimitive.Edit>
-          </ActionBarPrimitive.Root>
-        </div>
       </div>
       <BranchPicker className="col-span-full col-start-1 -me-1 justify-end" />
     </MessagePrimitive.Root>
