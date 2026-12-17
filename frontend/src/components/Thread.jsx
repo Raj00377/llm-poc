@@ -14,11 +14,8 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   CopyIcon,
-  PencilIcon,
   RefreshCwIcon,
   SquareIcon,
-  ThumbsDownIcon,
-  ThumbsUpIcon,
 } from "lucide-react";
 import { MarkdownText } from "./MarkDownText";
 import { TooltipIconButton } from "./TooltipIconButton";
@@ -152,24 +149,6 @@ function AssistantActionBar() {
           </AuiIf>
         </TooltipIconButton>
       </ActionBarPrimitive.Copy>
-
-      <ActionBarPrimitive.FeedbackPositive asChild>
-        <TooltipIconButton
-          tooltip="Helpful"
-          className="data-[submitted=true]:bg-accent data-[submitted=true]:text-accent-foreground size-5"
-        >
-          <ThumbsUpIcon />
-        </TooltipIconButton>
-      </ActionBarPrimitive.FeedbackPositive>
-
-      <ActionBarPrimitive.FeedbackNegative asChild>
-        <TooltipIconButton
-          tooltip="Not helpful"
-          className="data-[submitted=true]:bg-accent data-[submitted=true]:text-accent-foreground size-5"
-        >
-          <ThumbsDownIcon />
-        </TooltipIconButton>
-      </ActionBarPrimitive.FeedbackNegative>
 
       <ActionBarPrimitive.Reload asChild>
         <TooltipIconButton tooltip="Refresh" className="size-5">

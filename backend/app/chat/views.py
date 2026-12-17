@@ -328,36 +328,3 @@ class MeView(LoginRequiredMixin, View):
 
     def get(self, request):
         return JsonResponse({"username": request.user.username, "id": request.user.id})
-
-
-@method_decorator(csrf_exempt, name="dispatch")
-class FeedbackView(LoginRequiredMixin, View):
-    """POST /api/feedback/
-    { "message_id": "...", "signal": "regenerate"|"negative"|"positive" }
-    """
-
-    def post(self, request):
-        body = json.loads(request.body)
-        signal = body.get("signal")
-        user = request.user
-
-        if signal in ("negative", "regenerate"):
-            # Find the message to understand what was disliked
-            try:
-                msg = Message.objects.get(
-                    id=body["message_id"], conversation__user=user
-                )
-                Memory.objects.create(
-                    user=user,
-                    fact=f"User was unsatisfied with a '{msg.role}' response — avoid similar style",
-                    importance=7,
-                    source_conv=msg.conversation,
-                )
-            except Message.DoesNotExist:
-                pass
-
-        elif signal == "positive":
-            # Positive signals boost tone confidence — nothing to store yet
-            pass
-
-        return JsonResponse({"status": "ok"})

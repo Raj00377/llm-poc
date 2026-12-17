@@ -122,7 +122,6 @@ User ──1:N──► Memory           fact, importance (1-10), source_conv
 | GET / PUT | `/api/preferences/` | Read / write tone, language, extra |
 | GET | `/api/memories/` | List memories |
 | DELETE | `/api/memories/<uuid>/` | Delete a memory |
-| POST | `/api/feedback/` | Thumbs / regenerate signals |
 
 ---
 
