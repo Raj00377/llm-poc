@@ -60,7 +60,7 @@ export function Thread({ autoFocus = true }) {
             <AuiIf condition={(s) => s.thread.isRunning}>
               <ThinkingIndicator
                 label="Thinking"
-                className="text-md"
+                className="text-base"
               />
             </AuiIf>
           </div>
