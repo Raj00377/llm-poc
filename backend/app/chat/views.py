@@ -1,16 +1,15 @@
 import json
-from django.db import transaction
+from django.conf import settings
 from django.http import StreamingHttpResponse, JsonResponse
 from django.views import View
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_exempt
 
-from .models import Conversation, Message, UserPreference, Memory
+from .models import Conversation, UserPreference, Memory
 from .services.llm import stream_llm
 from .services.context import get_user_context, build_system_prompt
 from .services.analyser import analyse_and_update
-from .services.history import clean_messages, same_start
 from .services.title import INSTRUCTION as TITLE_INSTRUCTION, NEW_TITLE, TitleSplitter
 
 # How many recent messages to send to the LLM as short-term context.
@@ -29,6 +28,11 @@ def sse(data):
 
 
 DONE = "data: [DONE]\n\n"
+
+
+def is_id(value):
+    """A message id from the chat screen."""
+    return isinstance(value, str) and 0 < len(value) <= 64
 
 
 # ── Conversations ──────────────────────────────────────────────────────────
@@ -66,7 +70,10 @@ class ConversationDetailView(LoginRequiredMixin, View):
         conv = self._get_conv(request, conv_id)
         if not conv:
             return json_error("Not found", 404)
-        msgs = list(conv.messages.values("id", "role", "content", "created_at"))
+        msgs = [
+            {"id": m["client_id"], "role": m["role"], "content": m["content"]}
+            for m in conv.messages.values("client_id", "role", "content")
+        ]
         return JsonResponse({"id": str(conv.id), "title": conv.title, "messages": msgs})
 
     def patch(self, request, conv_id):
@@ -92,27 +99,27 @@ class ConversationDetailView(LoginRequiredMixin, View):
 @method_decorator(csrf_exempt, name="dispatch")
 class ChatView(LoginRequiredMixin, View):
     """POST /api/chat/<conversation_id>/
-    Body: { "message": "..." }
+    Body: {
+      "message": {"id", "content"},  # the user's message to reply to
+      "assistant_id": "..."          # the id the screen gave the reply
+    }
     Response: text/event-stream  →  data: {"token": "..."}  …  data: [DONE]
+
+    Refresh (only on the last reply) sends the user's message again; the new
+    reply replaces the old one.
     """
 
     def post(self, request, conv_id):
         body = json.loads(request.body)
         user = request.user
 
-        # New frontend: "messages" = the whole conversation as shown on screen.
-        # Older clients: "message" = only the new text.
-        shown = None
-        if "messages" in body:
-            shown = clean_messages(body["messages"])
-            if shown is None:
-                return json_error("messages is invalid")
-            user_msg = shown[-1]["content"]
-        else:
-            user_msg = body.get("message", "").strip()
-
+        message = body.get("message") or {}
+        msg_id, assistant_id = message.get("id"), body.get("assistant_id")
+        user_msg = str(message.get("content") or "").strip()
+        if not (is_id(msg_id) and is_id(assistant_id)):
+            return json_error("message ids are invalid")
         if not user_msg:
-            return json_error("message is required")
+            return json_error("message is empty")
 
         # Get or create conversation
         conv, _ = Conversation.objects.get_or_create(
@@ -122,7 +129,8 @@ class ChatView(LoginRequiredMixin, View):
             return json_error("Forbidden", 403)
 
         # ── /remember shortcut ───────────────────────────────────────────
-        if user_msg.lower().startswith("/remember "):
+        # Off by default; then it's treated as a normal message.
+        if settings.REMEMBER_COMMAND_ENABLED and user_msg.lower().startswith("/remember "):
             fact = user_msg[10:].strip()
             Memory.objects.create(user=user, fact=fact, importance=9, source_conv=conv)
             new_title = None
@@ -138,34 +146,19 @@ class ChatView(LoginRequiredMixin, View):
 
             return StreamingHttpResponse(ack(), content_type="text/event-stream")
 
-        # ── Make the saved conversation match the screen ─────────────────
-        saved = list(conv.messages.order_by("created_at"))
-        saved_plain = [{"role": m.role, "content": m.content} for m in saved]
-        if shown is None:
-            shown = saved_plain + [{"role": "user", "content": user_msg}]  # just add at the end
-
-        keep = same_start(saved_plain, shown)
-        with transaction.atomic():
-            # Delete what's no longer on screen (old reply, or an edited-away version)...
-            Message.objects.filter(id__in=[m.id for m in saved[keep:]]).delete()
-            # ...and save what's on screen but not saved yet (normally just the new message).
-            for m in shown[keep:]:
-                Message.objects.create(conversation=conv, role=m["role"], content=m["content"])
-
-        # Regenerate re-sends a message that's already saved: nothing new to learn from.
-        is_new_message = keep < len(shown)
+        # ── Save the user's message ──────────────────────────────────────
+        # Refresh sends a message that's already saved, so it isn't "new".
+        user_row, is_new_message = conv.messages.get_or_create(
+            client_id=msg_id, defaults={"role": "user", "content": user_msg}
+        )
 
         # First message: the reply itself starts with a title (no extra LLM call).
         want_title = conv.title == NEW_TITLE
 
         # ── Build context ────────────────────────────────────────────────
-        # Take the NEWEST messages (descending), then flip back to chronological
-        # order, which is what the LLM expects. The current user message is
-        # already saved above, so it's always the last item.
-        recent = conv.messages.order_by("-created_at").values("role", "content")[
-            :HISTORY_LIMIT
-        ]
-        history = list(reversed(recent))
+        # The newest messages up to the user's message (not the reply being refreshed), oldest first.
+        recent = conv.messages.filter(created_at__lte=user_row.created_at).order_by("-created_at")
+        history = [{"role": m.role, "content": m.content} for m in reversed(recent[:HISTORY_LIMIT])]
         ctx = get_user_context(user)
         system = build_system_prompt(ctx) + (TITLE_INSTRUCTION if want_title else "")
 
@@ -189,11 +182,9 @@ class ChatView(LoginRequiredMixin, View):
                 yield sse({"error": str(e)})
             finally:
                 if full_response:
-                    Message.objects.create(
-                        conversation=conv,
-                        role="assistant",
-                        content=full_response,
-                    )
+                    if not is_new_message:  # Refresh: remove the old reply
+                        conv.messages.filter(created_at__gt=user_row.created_at).delete()
+                    conv.messages.create(client_id=assistant_id, role="assistant", content=full_response)
                     conv.save(update_fields=["updated_at"])  # sort to top; never overwrite a rename
                     # Learn about the user from what THEY wrote (not the reply).
                     if is_new_message:

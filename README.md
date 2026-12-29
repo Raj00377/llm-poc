@@ -51,6 +51,7 @@ docker compose exec backend python manage.py test chat
 | `LLM_API_KEY` | Provider API key (leave empty for Ollama) |
 | `LLM_MODEL` | Exact model name, e.g. `gemma4:12b` or `gpt-4.1-mini` |
 | `DJANGO_SECRET_KEY`, `DJANGO_DEBUG`, `DJANGO_ALLOWED_HOSTS` | Django config |
+| `REMEMBER_COMMAND_ENABLED` | `True` turns on the `/remember` chat command (default off) |
 
 To switch models or providers, change only the three `LLM_*` values. No code changes needed. See [Which models work](#which-models-work).
 
@@ -72,7 +73,6 @@ backend/
         ├── context.py        builds the system prompt from the user's profile and memories
         ├── analyser.py       after each reply, one LLM call: tone / language / topics + memory changes
         ├── consolidation.py  applies the memory changes (add / update / delete)
-        ├── history.py        keeps the saved conversation the same as the screen
         └── parsing.py        checks the LLM's JSON before anything is saved
 
 frontend/src/
@@ -118,7 +118,7 @@ User ──1:N──► Memory           fact, importance (1-10), source_conv
 | GET | `/api/auth/me/` | Current user |
 | GET / POST | `/api/conversations/` | List (newest first) / create |
 | GET / PATCH / DELETE | `/api/conversations/<uuid>/` | Messages + title / rename / delete |
-| POST | `/api/chat/<uuid>/` | Send the conversation as shown (`messages`), streams SSE response |
+| POST | `/api/chat/<uuid>/` | Send a message (`message`, `assistant_id`), streams SSE response |
 | GET / PUT | `/api/preferences/` | Read / write tone, language, extra |
 | GET | `/api/memories/` | List memories |
 | DELETE | `/api/memories/<uuid>/` | Delete a memory |
@@ -129,34 +129,37 @@ User ──1:N──► Memory           fact, importance (1-10), source_conv
 
 1. `ChatView` returns a `StreamingHttpResponse` with `content_type="text/event-stream"`, plus `Cache-Control: no-cache` and `X-Accel-Buffering: no`.
 2. `stream_llm()` yields the answer piece by piece. The view wraps each as `data: {"token": "..."}\n\n` and ends with `data: [DONE]\n\n`. If the LLM fails, the view sends `data: {"error": "..."}`.
-3. A `finally` block saves the assistant message even if the client cancels mid-stream, then starts the background analysis (only for new messages, not for Regenerate).
+3. A `finally` block saves the assistant message even if the client cancels mid-stream, then starts the background analysis (only for new messages, not for Refresh).
 4. On the frontend, `createDjangoAdapter` is an **async generator** (`async *run`). It buffers partial SSE lines, accumulates the full text, and on every token yields `{ content: [{ type: "text", text: fullText }] }`. assistant-ui expects the *accumulated* text on each yield, not just the delta.
 
 ---
 
-## How the conversation is saved (Regenerate / Edit)
+## How the conversation is saved
 
-The chat screen can show different versions of a conversation: **Regenerate**, **Edit**, and the `< 1/2 >` arrows. So with every message the frontend sends the **whole conversation as shown** (`{"messages": [{role, content}, ...]}`), and the backend makes the database match it (`services/history.py`):
+A conversation is a simple list of messages, oldest first. There are no versions: **Refresh replaces the last reply**, and only the last reply has a Refresh button.
 
-1. Find how many messages at the start are the same in the database and on screen.
-2. Delete saved messages after that point (an old reply, or a version that was edited away).
-3. Save messages that are on screen but not saved yet (normally just the new one).
+Each message has a `client_id`: the id the chat screen (assistant-ui) gave it. With every message the frontend sends the user's message with its id, and the id for the reply:
 
-| Action | Saved before | On screen | Result |
-|---|---|---|---|
-| New message | Hi, Hello! | Hi, Hello!, **Joke?** | save "Joke?" |
-| Regenerate | Joke?, *old joke* | Joke? | delete *old joke* |
-| Edit | Hi, Hello!, Joke?, Ha | Hi, Hello!, **Poem?** | delete "Joke?" and "Ha", save "Poem?" |
+```json
+{"message": {"id": "...", "content": "Hi"}, "assistant_id": "..."}
+```
 
-The old body format `{"message": "..."}` still works and just adds the message at the end.
+The backend (`ChatView` in `views.py`) checks whether that message id is already saved:
+
+| Action | Saved |
+|---|---|
+| New message | the new user message, then its reply |
+| Refresh | the user message is already saved; when the new reply is finished, the old reply is deleted and the new one saved (no memory analysis: the message isn't new) |
+
+If the new reply fails, the old one is kept.
 
 ---
 
 ## How conversation history loads
 
-`useLocalRuntime` starts empty, so `ChatApp` first calls `loadConversation(convId)` (`GET /api/conversations/<id>/`), converts messages to `{ role, content: [{ type: "text", text }] }`, and passes them as `initialMessages`. The runtime is mounted only after history is loaded, and `ChatApp` is keyed by `convId` so switching threads remounts it.
+`ChatApp` loads `GET /api/conversations/<id>/`, which returns the messages in order, and passes them to the runtime as `initialMessages`. `ChatApp` is keyed by `convId`, so switching threads remounts it.
 
-The LLM receives the **newest 10 messages** of the conversation (`HISTORY_LIMIT` in `views.py`), oldest first.
+The LLM receives the newest 10 messages up to the user's message (`HISTORY_LIMIT` in `views.py`), oldest first.
 
 ---
 
@@ -184,7 +187,7 @@ ONE LLM call  → tone, language, topics
    └─► apply the memory changes            → memories
 ```
 
-**Conversation titles** (`services/title.py`). A new conversation is called "New Chat". On its first message, the chat reply itself is asked to start with `<title>2–6 words</title>` (no extra LLM call). The backend takes that line off the stream (`TitleSplitter`), saves the title, and sends it at the end of the response (`data: {"title": "..."}` before `[DONE]`). The sidebar updates that thread in place, with no extra request. After every reply the sidebar also moves the thread to the top. If the model doesn't write the tag, the reply is shown unchanged and the title falls back to the first 60 characters of the message. A title the user renamed in the meantime is never overwritten. `/remember` as a first message is titled from the message.
+**Conversation titles** (`services/title.py`). A new conversation is called "New Chat". On its first message, the chat reply itself is asked to start with `<title>2–6 words</title>` (no extra LLM call). The backend takes that line off the stream (`TitleSplitter`), saves the title, and sends it at the end of the response (`data: {"title": "..."}` before `[DONE]`). The sidebar updates that thread in place, with no extra request. After every reply the sidebar also moves the thread to the top. If the model doesn't write the tag, the reply is shown unchanged and the title falls back to the first 60 characters of the message. A title the user renamed in the meantime is never overwritten. With `/remember` turned on, using it as a first message titles the chat from the message.
 
 ### 3. Importance score (1–10)
 
@@ -223,7 +226,7 @@ Safety checks in `parsing.py` (`clean_memory_ops`) before anything is changed:
 
 ### 6. Explicit memories
 
-`/remember <fact>` in the chat stores a memory at importance 9 without calling the LLM.
+`/remember <fact>` in the chat stores a memory at importance 9 without calling the LLM. It's a developer feature, **off by default**: set `REMEMBER_COMMAND_ENABLED=True` in `.env` to turn it on. When off, it's treated as a normal message.
 
 ---
 
@@ -287,7 +290,8 @@ Why the special settings for background tasks:
 
 **Done**
 - [x] Deleted unused `components/ChatWindow.jsx` and `lib/djangoAdapter.js`.
-- [x] Regenerate / Edit saved a duplicate user message and kept the old reply in history. The backend now matches the saved conversation to the screen (`services/history.py`).
+- [x] Regenerate saved a duplicate user message and kept the old reply in history. Refresh now replaces the last reply, and only the last reply has it.
+- [ ] There is no Edit button for user messages.
 - [x] Chat history sent the *oldest* 40 messages instead of the newest.
 - [x] JSON from the LLM failed to parse when wrapped in fences; errors were silently ignored.
 - [x] Facts were extracted from assistant text, not only the user's.
@@ -302,4 +306,4 @@ Why the special settings for background tasks:
 
 Paste this at the start of a new chat, then add your question:
 
-> I'm working on the project described in README.md (React + Vite + assistant-ui 0.15.x frontend, Django backend, Supabase Postgres, Ollama or OpenAI-style streaming LLM, Docker Compose dev). Streaming is SSE (`data: {"token": "..."}` ... `data: [DONE]`), history loads via `initialMessages`. After each reply a background thread learns tone/language/topics/facts from the user's message, in one LLM call that also decides memory changes (ADD/UPDATE/DELETE), applied by `consolidation.py`. All LLM calls go through `services/llm.py` (`stream_llm` for chat, `ask_json` for background JSON tasks). Please respect the design decisions and open items listed in the README. My question: ...
+> I'm working on the project described in README.md (React + Vite + assistant-ui 0.15.x frontend, Django backend, Supabase Postgres, Ollama or OpenAI-style streaming LLM, Docker Compose dev). Streaming is SSE (`data: {"token": "..."}` ... `data: [DONE]`), history loads as a plain message list (Refresh replaces the last reply, no versions). After each reply a background thread learns tone/language/topics/facts from the user's message, in one LLM call that also decides memory changes (ADD/UPDATE/DELETE), applied by `consolidation.py`. All LLM calls go through `services/llm.py` (`stream_llm` for chat, `ask_json` for background JSON tasks). Please respect the design decisions and open items listed in the README. My question: ...
