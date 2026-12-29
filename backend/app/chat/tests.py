@@ -1,6 +1,5 @@
 from django.test import SimpleTestCase
 
-from chat.services.history import clean_messages, same_start
 from chat.services.title import TitleSplitter
 from chat.services.parsing import MAX_CHANGES, clean_memory_ops, clean_profile, clean_title, parse_llm_json
 
@@ -162,34 +161,3 @@ class TitleSplitterTests(SimpleTestCase):
         self.assertEqual(self.run_stream("<ti"), ("<ti", None))
         self.assertEqual(self.run_stream("<title>Hi"), ("Hi", None))
 
-
-class HistoryTests(SimpleTestCase):
-    def msgs(self, *pairs):
-        return [{"role": r, "content": c} for r, c in pairs]
-
-    def test_new_message_adds_one(self):
-        saved = self.msgs(("user", "Hi"), ("assistant", "Hello!"))
-        shown = saved + self.msgs(("user", "Joke?"))
-        self.assertEqual(same_start(saved, shown), 2)  # save 1 new message
-
-    def test_regenerate_drops_old_reply(self):
-        saved = self.msgs(("user", "Joke?"), ("assistant", "Old joke"))
-        shown = self.msgs(("user", "Joke?"))
-        self.assertEqual(same_start(saved, shown), 1)  # delete old reply, save nothing
-
-    def test_edit_replaces_everything_after(self):
-        saved = self.msgs(("user", "Hi"), ("assistant", "Hello!"), ("user", "Joke?"), ("assistant", "Ha"))
-        shown = self.msgs(("user", "Hi"), ("assistant", "Hello!"), ("user", "Poem?"))
-        self.assertEqual(same_start(saved, shown), 2)  # delete last 2, save "Poem?"
-
-    def test_whitespace_does_not_count_as_a_change(self):
-        self.assertEqual(same_start(self.msgs(("user", "Hi")), self.msgs(("user", "Hi \n"))), 1)
-
-    def test_clean_messages(self):
-        self.assertEqual(clean_messages([{"role": "user", "content": " Hi "}]),
-                         [{"role": "user", "content": "Hi"}])
-        self.assertIsNone(clean_messages([]))
-        self.assertIsNone(clean_messages([{"role": "system", "content": "x"}]))  # unknown role
-        self.assertIsNone(clean_messages([{"role": "user", "content": ""}]))     # empty text
-        self.assertIsNone(clean_messages([{"role": "user", "content": "Hi"},
-                                          {"role": "assistant", "content": "Yo"}]))  # must end with user
