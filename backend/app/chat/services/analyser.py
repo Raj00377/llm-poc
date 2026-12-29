@@ -6,7 +6,6 @@ The LLM sees the user's message and their saved memories, and returns:
   - tone, language, topics -> user_preferences
   - memory changes         -> memories (ADD / UPDATE / DELETE, see consolidation.py)
 """
-import json
 import logging
 import threading
 
@@ -89,8 +88,8 @@ def analyse_and_update(user_id: int, user_msg: str, conversation_id) -> None:
 
 
 def _analyse(user_id: int, user_msg: str, conversation_id) -> None:
-    print(f"\nAnalysing user_id={user_id} message: {user_msg}")  # Debugging
     profile, ops = {}, []
+    logger.info("Analysing user_id=%s message: %s", user_id, user_msg)
     try:
         # The LLM sees short ids (1, 2, 3...) instead of long database ids.
         existing = list(
@@ -102,13 +101,13 @@ def _analyse(user_id: int, user_msg: str, conversation_id) -> None:
                           PROMPT.format(user_msg=user_msg, existing=saved or "None yet."))
         profile = clean_profile(answer)
         ops = clean_memory_ops(answer, len(existing))
+        logger.info("Profile: %s\nMemory: %s", profile, ops)
 
         _save_profile(user_id, profile)
         apply_memory_ops(user_id, existing, ops, conversation_id)
     except Exception:
         logger.exception("User profiling failed for user_id=%s", user_id)
     finally:
-        print(f"\nProfile: {json.dumps(profile, indent=2)}\nMemory: {json.dumps(ops, indent=2)}")  # Debugging
         connection.close()  # background threads must close their own DB connection
 
 

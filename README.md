@@ -51,6 +51,8 @@ docker compose exec backend python manage.py test chat
 | `LLM_API_KEY` | Provider API key (leave empty for Ollama) |
 | `LLM_MODEL` | Exact model name, e.g. `gemma4:12b` or `gpt-4.1-mini` |
 | `DJANGO_SECRET_KEY`, `DJANGO_DEBUG`, `DJANGO_ALLOWED_HOSTS` | Django config |
+| `LLM_LOG_THINKING` | `True` also logs the model's thinking in the raw response (default off) |
+| `LOG_PROFILING` | `True` logs what the background learning reads and saves (default off) |
 | `REMEMBER_COMMAND_ENABLED` | `True` turns on the `/remember` chat command (default off) |
 
 To switch models or providers, change only the three `LLM_*` values. No code changes needed. See [Which models work](#which-models-work).
@@ -222,7 +224,7 @@ Safety checks in `parsing.py` (`clean_memory_ops`) before anything is changed:
 
 - `ask_json()` tries twice.
 - If it still fails, nothing is saved from that message, and the error is logged. ADD skips exact duplicates.
-- Errors are logged; memory changes are logged as `memory ADD / UPDATE / DELETE`. Watch them with `docker compose logs -f backend`.
+- Errors are logged. The console otherwise shows only the model's raw reply to the user (`chat.services.llm`). To also see the message analysed, the profile and `memory ADD / UPDATE / DELETE`, set `LOG_PROFILING=True` in `.env`. Watch the logs with `docker compose logs -f backend`.
 
 ### 6. Explicit memories
 
@@ -286,7 +288,7 @@ Why the special settings for background tasks:
 **Product / privacy**
 - [ ] No UI to view or delete memories (the `/api/memories/` endpoint exists).
 - [ ] Exclude sensitive attributes (health, religion, etc.) from inference, and let explicit settings override inferred ones.
-- [ ] Remove the debug `print`s in `analyser.py` and `llm.py` (they log full prompts and user messages) before deploying.
+- [ ] The raw LLM reply is logged, including what the model says to users; consider turning it off when deployed.
 
 **Done**
 - [x] Deleted unused `components/ChatWindow.jsx` and `lib/djangoAdapter.js`.
