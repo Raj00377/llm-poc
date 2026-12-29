@@ -23,7 +23,7 @@ const MAX_WIDTH = 480
 const DEFAULT_WIDTH = 256
 
 // The thread list itself lives in App (it is also updated when a reply finishes).
-export function Sidebar({ conversations, activeConvId, onSelect, onNew, onReload, onLogout }) {
+export function Sidebar({ conversations, activeConvId, onSelect, onNew, onDelete, onReload, onLogout }) {
   const [hoveredId, setHoveredId] = useState(null)
   const [width, setWidth] = useState(DEFAULT_WIDTH)
 
@@ -50,7 +50,7 @@ export function Sidebar({ conversations, activeConvId, onSelect, onNew, onReload
       method: "DELETE", credentials: "include",
       headers: { "X-CSRFToken": getCookie("csrftoken") },
     })
-    if (id === activeConvId) onNew(null)
+    onDelete(id)
     onReload()
   }
 

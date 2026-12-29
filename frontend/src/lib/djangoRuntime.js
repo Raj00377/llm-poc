@@ -63,7 +63,7 @@ export function createDjangoAdapter(convId, onDone) {
               continue; // skip a broken line
             }
             // assistant-ui shows a thrown error under the reply.
-            if (parsed.error) throw new Error(ERROR_MESSAGE);
+            if (parsed.error) throw new Error(parsed.error);
             if (parsed.title) title = parsed.title;
             if (parsed.token) {
               fullText += parsed.token;
