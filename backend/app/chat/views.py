@@ -1,4 +1,5 @@
 import json
+import logging
 from django.conf import settings
 from django.http import StreamingHttpResponse, JsonResponse
 from django.views import View
@@ -11,6 +12,8 @@ from .services.llm import stream_llm
 from .services.context import get_user_context, build_system_prompt
 from .services.analyser import analyse_and_update
 from .services.title import INSTRUCTION as TITLE_INSTRUCTION, NEW_TITLE, TitleSplitter
+
+logger = logging.getLogger(__name__)
 
 # How many recent messages to send to the LLM as short-term context.
 HISTORY_LIMIT = 10
@@ -179,6 +182,7 @@ class ChatView(LoginRequiredMixin, View):
                     Conversation.objects.filter(pk=conv.pk, title=NEW_TITLE).update(title=title)
                     yield sse({"title": title})  # lets the sidebar show it right away
             except Exception as e:
+                logger.exception("chat reply failed")  # the screen shows a general message
                 yield sse({"error": str(e)})
             finally:
                 if full_response:

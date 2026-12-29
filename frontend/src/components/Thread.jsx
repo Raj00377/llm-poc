@@ -1,6 +1,7 @@
 import {
   ActionBarPrimitive,
   ComposerPrimitive,
+  ErrorPrimitive,
   MessagePrimitive,
   ThreadPrimitive,
   AuiIf,
@@ -113,7 +114,9 @@ function AssistantMessage() {
         <MessagePrimitive.Content components={{ Text: MarkdownText }} />
         {/* Error */}
         <MessagePrimitive.Error>
-          <div className="border-destructive bg-destructive/10 text-destructive mt-2 rounded-md border p-3 text-sm" />
+          <ErrorPrimitive.Root className="border-destructive bg-destructive/10 text-destructive mt-2 rounded-md border p-3 text-sm">
+            <ErrorPrimitive.Message />
+          </ErrorPrimitive.Root>
         </MessagePrimitive.Error>
       </div>
 

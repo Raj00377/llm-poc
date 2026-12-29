@@ -6,6 +6,8 @@ function getCookie(name) {
     ?.split("=")[1];
 }
 
+const ERROR_MESSAGE = "Couldn't get a reply. Please try again.";
+
 // onDone(convId, title) is called when a reply has finished. `title` is set only
 // when the backend gave the conversation a new title (its first reply).
 export function createDjangoAdapter(convId, onDone) {
@@ -33,7 +35,7 @@ export function createDjangoAdapter(convId, onDone) {
         }),
       });
 
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      if (!response.ok) throw new Error(ERROR_MESSAGE);
 
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
@@ -54,15 +56,18 @@ export function createDjangoAdapter(convId, onDone) {
             if (!line.startsWith("data: ")) continue;
             const data = line.slice(6).trim();
             if (data === "[DONE]") return;
+            let parsed;
             try {
-              const parsed = JSON.parse(data);
-              if (parsed.title) title = parsed.title;
-              if (parsed.token) {
-                fullText += parsed.token;
-                yield { content: [{ type: "text", text: fullText }] };
-              }
+              parsed = JSON.parse(data);
             } catch {
-              /* skip */
+              continue; // skip a broken line
+            }
+            // assistant-ui shows a thrown error under the reply.
+            if (parsed.error) throw new Error(ERROR_MESSAGE);
+            if (parsed.title) title = parsed.title;
+            if (parsed.token) {
+              fullText += parsed.token;
+              yield { content: [{ type: "text", text: fullText }] };
             }
           }
         }
