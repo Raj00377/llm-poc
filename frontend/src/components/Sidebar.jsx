@@ -12,6 +12,7 @@
 import { useState } from "react"
 import { PlusIcon, MessageSquareIcon, Trash2Icon, LogOutIcon } from "lucide-react"
 import { cn } from "../lib/utils"
+import { TypewriterText } from "./TypewriterText"
 
 function getCookie(name) {
   return document.cookie.split("; ").find(r => r.startsWith(name + "="))?.split("=")[1]
@@ -118,7 +119,7 @@ export function Sidebar({ conversations, activeConvId, onSelect, onNew, onDelete
                   className={cn("shrink-0", isActive ? "text-primary" : "text-color")}
                 />
                 <span className={cn("truncate", isActive ? "text-primary bg-primary-accent" : "text-color")}>
-                  {c.title || "New Thread"}
+                  <TypewriterText text={c.title || "New Thread"} />
                 </span>
               </button>
 
