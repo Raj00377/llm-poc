@@ -10,6 +10,8 @@ sys.path.insert(0, str(BASE_DIR / "app"))
 
 SECRET_KEY = os.environ["DJANGO_SECRET_KEY"]
 DEBUG      = os.environ.get("DJANGO_DEBUG", "False") == "True"
+# Developer feature: lets "/remember <fact>" in the chat save a memory directly.
+REMEMBER_COMMAND_ENABLED = os.environ.get("REMEMBER_COMMAND_ENABLED", "False") == "True"
 ALLOWED_HOSTS = os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost").split(",")
 
 INSTALLED_APPS = [
