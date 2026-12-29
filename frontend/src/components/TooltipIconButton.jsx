@@ -16,6 +16,7 @@ export const TooltipIconButton = forwardRef(function TooltipIconButton(
             variant="ghost"
             size="icon"
             className={cn("size-7 rounded-full text-muted-foreground hover:text-foreground", className)}
+            aria-label={tooltip} // icon-only button: give screen readers its name
             {...props}
           >
             {children}

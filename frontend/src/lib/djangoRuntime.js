@@ -10,17 +10,14 @@ function getCookie(name) {
 // when the backend gave the conversation a new title (its first reply).
 export function createDjangoAdapter(convId, onDone) {
   return {
-    async *run({ messages, abortSignal }) {
-      // Send the whole conversation as shown on screen. After Regenerate or
-      // Edit this differs from what's saved, and the backend fixes its copy.
-      const shown = messages.map((m) => ({
-        role: m.role,
-        content:
-          m.content
-            ?.filter((c) => c.type === "text")
-            ?.map((c) => c.text)
-            ?.join("") ?? "",
-      }));
+    async *run({ messages, abortSignal, unstable_assistantMessageId }) {
+      // Send the user's message with its id. On Refresh the same message is sent
+      // again, and the backend replaces the old reply.
+      const last = messages.at(-1);
+      const text = last.content
+        .filter((c) => c.type === "text")
+        .map((c) => c.text)
+        .join("");
 
       const response = await fetch(`/api/chat/${convId}/`, {
         method: "POST",
@@ -30,7 +27,10 @@ export function createDjangoAdapter(convId, onDone) {
         },
         credentials: "include",
         signal: abortSignal,
-        body: JSON.stringify({ messages: shown }),
+        body: JSON.stringify({
+          message: { id: last.id, content: text },
+          assistant_id: unstable_assistantMessageId, // the reply is saved under this id
+        }),
       });
 
       if (!response.ok) throw new Error(`HTTP ${response.status}`);

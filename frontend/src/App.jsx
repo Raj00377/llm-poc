@@ -15,14 +15,13 @@ function ChatApp({ convId, onReplyDone }) {
     [convId, onReplyDone],
   );
 
-  const { messages, send, streaming, error, loadMessages, loading } =
-    useChat(convId);
+  const { messages, loadMessages, loading } = useChat();
 
   useEffect(() => {
     if (convId) loadMessages(convId);
   }, [convId]);
 
-  if (loading)
+  if (loading || !messages)
     return (
       <div className="flex flex-1 justify-center items-center">
         <LoadingSpinner className={"size-7"} />
@@ -33,9 +32,7 @@ function ChatApp({ convId, onReplyDone }) {
 }
 
 function ChatRuntime({ adapter, messages }) {
-  const runtime = useLocalRuntime(adapter, {
-    initialMessages: messages,
-  });
+  const runtime = useLocalRuntime(adapter, { initialMessages: messages });
 
   return (
     <AssistantRuntimeProvider runtime={runtime}>

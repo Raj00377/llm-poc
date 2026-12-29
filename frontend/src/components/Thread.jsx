@@ -1,6 +1,5 @@
 import {
   ActionBarPrimitive,
-  BranchPickerPrimitive,
   ComposerPrimitive,
   MessagePrimitive,
   ThreadPrimitive,
@@ -11,8 +10,6 @@ import {
   ArrowDownIcon,
   ArrowUpIcon,
   CheckIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
   CopyIcon,
   RefreshCwIcon,
   SquareIcon,
@@ -20,7 +17,6 @@ import {
 import { MarkdownText } from "./MarkDownText";
 import { TooltipIconButton } from "./TooltipIconButton";
 import { Button } from "./ui/button";
-import { cn } from "../lib/utils";
 import { ThinkingIndicator } from "./assistant-ui/elements/thinking-indicator";
 
 /* ── Thread root ─────────────────────────────────────────────────── */
@@ -101,7 +97,6 @@ function UserMessage() {
           <MessagePrimitive.Content />
         </div>
       </div>
-      <BranchPicker className="col-span-full col-start-1 -me-1 justify-end" />
     </MessagePrimitive.Root>
   );
 }
@@ -122,9 +117,8 @@ function AssistantMessage() {
         </MessagePrimitive.Error>
       </div>
 
-      {/* Footer: branch picker + action bar */}
+      {/* Footer: action bar */}
       <div className="ms-2 flex items-center min-h-7.5 pt-1.5">
-        <BranchPicker />
         <AssistantActionBar />
       </div>
     </MessagePrimitive.Root>
@@ -150,39 +144,15 @@ function AssistantActionBar() {
         </TooltipIconButton>
       </ActionBarPrimitive.Copy>
 
-      <ActionBarPrimitive.Reload asChild>
-        <TooltipIconButton tooltip="Refresh" className="size-5">
-          <RefreshCwIcon />
-        </TooltipIconButton>
-      </ActionBarPrimitive.Reload>
+      {/* Refresh replaces the reply, so only the last reply has it. */}
+      <AuiIf condition={(s) => s.message.isLast}>
+        <ActionBarPrimitive.Reload asChild>
+          <TooltipIconButton tooltip="Refresh" className="size-5">
+            <RefreshCwIcon />
+          </TooltipIconButton>
+        </ActionBarPrimitive.Reload>
+      </AuiIf>
     </ActionBarPrimitive.Root>
-  );
-}
-
-/* ── Branch picker ───────────────────────────────────────────────── */
-function BranchPicker({ className }) {
-  return (
-    <BranchPickerPrimitive.Root
-      hideWhenSingleBranch
-      className={cn(
-        "text-muted-foreground -ms-2 me-2 inline-flex items-center text-xs",
-        className,
-      )}
-    >
-      <BranchPickerPrimitive.Previous asChild>
-        <TooltipIconButton tooltip="Previous">
-          <ChevronLeftIcon />
-        </TooltipIconButton>
-      </BranchPickerPrimitive.Previous>
-      <span className="font-medium">
-        <BranchPickerPrimitive.Number /> / <BranchPickerPrimitive.Count />
-      </span>
-      <BranchPickerPrimitive.Next asChild>
-        <TooltipIconButton tooltip="Next">
-          <ChevronRightIcon />
-        </TooltipIconButton>
-      </BranchPickerPrimitive.Next>
-    </BranchPickerPrimitive.Root>
   );
 }
 
