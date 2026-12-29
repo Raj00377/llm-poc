@@ -1,5 +1,7 @@
 import json
 import logging
+
+import requests
 from django.conf import settings
 from django.http import StreamingHttpResponse, JsonResponse
 from django.views import View
@@ -8,12 +10,14 @@ from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_exempt
 
 from .models import Conversation, UserPreference, Memory
-from .services.llm import stream_llm
+from .services.llm import LLMError, stream_llm
 from .services.context import get_user_context, build_system_prompt
 from .services.analyser import analyse_and_update
 from .services.title import INSTRUCTION as TITLE_INSTRUCTION, NEW_TITLE, TitleSplitter
 
 logger = logging.getLogger(__name__)
+
+REPLY_FAILED = "Couldn't get a reply. Please try again."
 
 # How many recent messages to send to the LLM as short-term context.
 HISTORY_LIMIT = 10
@@ -181,9 +185,16 @@ class ChatView(LoginRequiredMixin, View):
                     # Save it, unless the user renamed the conversation meanwhile.
                     Conversation.objects.filter(pk=conv.pk, title=NEW_TITLE).update(title=title)
                     yield sse({"title": title})  # lets the sidebar show it right away
-            except Exception as e:
-                logger.exception("chat reply failed")  # the screen shows a general message
-                yield sse({"error": str(e)})
+            # The "error" text is shown in the chat, so it never includes technical details.
+            except (requests.ConnectionError, requests.Timeout) as e:
+                logger.error("Can't reach the model: %s", e)
+                yield sse({"error": "The model can't be reached right now. Please try again in a moment."})
+            except (requests.RequestException, LLMError) as e:
+                logger.error("The model failed to reply: %s", e)
+                yield sse({"error": REPLY_FAILED})
+            except Exception:
+                logger.exception("chat reply failed")  # unexpected: keep the full traceback
+                yield sse({"error": REPLY_FAILED})
             finally:
                 if full_response:
                     if not is_new_message:  # Refresh: remove the old reply

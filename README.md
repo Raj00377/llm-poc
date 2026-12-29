@@ -159,7 +159,7 @@ If the new reply fails, the old one is kept.
 
 ## How conversation history loads
 
-`ChatApp` loads `GET /api/conversations/<id>/`, which returns the messages in order, and passes them to the runtime as `initialMessages`. `ChatApp` is keyed by `convId`, so switching threads remounts it.
+`ChatApp` loads `GET /api/conversations/<id>/`, which returns the messages in order, and passes them to the runtime as `initialMessages`. Each thread you open gets its own `ChatApp`, which stays mounted (hidden) when you switch away, so its reply keeps streaming. Reloading or closing the page still cuts a reply off.
 
 The LLM receives the newest 10 messages up to the user's message (`HISTORY_LIMIT` in `views.py`), oldest first.
 
