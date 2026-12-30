@@ -8,7 +8,8 @@ export default defineConfig(({ mode }) => {
   const apiPrefix = env.VITE_API_PREFIX || "/llm-poc-api";
 
   return {
-        plugins: [react(), tailwindcss()],
+    base: env.VITE_BASE_PATH || "/", // <-- Reads VITE_BASE_PATH from .env
+    plugins: [react(), tailwindcss()],
     resolve: {
       alias: {
         "@": "/src",
