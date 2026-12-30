@@ -275,15 +275,14 @@ class LoginView(View):
     """POST /api/auth/login/   { "username": "...", "password": "..." }"""
 
     def post(self, request):
-        from django.contrib.auth import authenticate
+        from django.contrib.auth import authenticate, login
 
         body = json.loads(request.body)
         username = body.get("username", "")
         password = body.get("password", "")
         user = authenticate(request, username=username, password=password)
         if user:
-            request.session.cycle_key()
-            request.session["primary_user_id"] = str(user.user_id)
+            login(request, user)
             return JsonResponse({"status": "ok", "username": user.username})
         return json_error("Invalid credentials", 401)
 
@@ -293,7 +292,9 @@ class LogoutView(LoginRequiredMixin, View):
     """POST /api/auth/logout/"""
 
     def post(self, request):
-        request.session.flush()
+        from django.contrib.auth import logout
+        
+        logout(request)
         return JsonResponse({"status": "logged out"})
 
 

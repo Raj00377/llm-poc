@@ -1,29 +1,20 @@
 import uuid
 from django.db import models
+from django.contrib.auth.models import AbstractBaseUser
+from .managers import UserManager
 
-class User(models.Model):
+class User(AbstractBaseUser):
     user_id = models.UUIDField(primary_key=True)
     username = models.CharField(max_length=150)
-    password = models.CharField(max_length=128)
     is_active = models.BooleanField(default=True)
 
+    objects = UserManager()
+
+    USERNAME_FIELD = "username"
+    REQUIRED_FIELDS = []
     class Meta:
         managed = False
         db_table = '"public"."user"'
-
-    @property
-    def is_authenticated(self):
-        return True
-
-    @property
-    def is_anonymous(self):
-        return False
-
-    def get_username(self):
-        return self.username
-
-    def get_session_auth_hash(self):
-        return ""
 
     @property
     def pk(self):

@@ -31,7 +31,6 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
-    "chat.middleware.PrimaryUserMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
@@ -88,6 +87,8 @@ LOGGING = {
         "chat": {"handlers": ["console"], "level": "INFO", "propagate": False},
     },
 }
+
+AUTH_USER_MODEL = "chat.User"
 
 AUTHENTICATION_BACKENDS = [
     "chat.authentication.PrimaryUserBackend",
