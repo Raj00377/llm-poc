@@ -21,6 +21,8 @@ LLM_API_KEY = os.environ.get("LLM_API_KEY", "")
 LLM_MODEL = os.environ.get("LLM_MODEL", "llama-3.3-70b-versatile")
 
 IS_OLLAMA = LLM_API_URL.rstrip("/").endswith("/api/chat")
+# The model's working notes before it answers are left out of the log unless this is on.
+LOG_THINKING = os.environ.get("LLM_LOG_THINKING", "False") == "True"
 
 
 class LLMError(RuntimeError):
@@ -65,32 +67,45 @@ def stream_llm(system: str, messages: list[dict], for_json: bool = False):
         resp = send()
 
     with resp:
+        # Only replies to the user are logged, not the background JSON tasks.
+        log_raw = not for_json
+        if log_raw and not resp.ok:
+            logger.info("LLM raw response (HTTP %s):\n%s", resp.status_code, resp.text)
         resp.raise_for_status()
+        raw: list[str] = []  # every line exactly as the server sent it
         got_answer = False
         chunk: dict = {}
 
-        for line in resp.iter_lines():
-            line = line.decode("utf-8").strip()
-            if line.startswith("data:"):  # OpenAI-style lines look like "data: {...}"
-                line = line[len("data:"):].strip()
-            if not line or line == "[DONE]":
-                continue
-            try:
-                chunk = json.loads(line)
-            except json.JSONDecodeError:
-                continue
+        try:
+            for line in resp.iter_lines():
+                line = line.decode("utf-8").strip()
+                if not line:
+                    continue
+                data = line.removeprefix("data:").strip()  # OpenAI-style lines look like "data: {...}"
+                try:
+                    chunk = json.loads(data)
+                except json.JSONDecodeError:  # e.g. "data: [DONE]"
+                    raw.append(line)
+                    continue
+                if LOG_THINKING or not _is_thinking(chunk):
+                    raw.append(line)
 
-            # Some providers report errors inside a normal-looking response.
-            if chunk.get("error"):
-                raise LLMError(f"LLM error: {chunk['error']}")
+                # Some providers report errors inside a normal-looking response.
+                if chunk.get("error"):
+                    raise LLMError(f"LLM error: {chunk['error']}")
 
-            text = _text_from(chunk)
-            if text:
-                got_answer = True
-                yield text
+                text = _text_from(chunk)
 
-        if not got_answer:
-            raise LLMError(f"LLM returned an empty answer (done_reason={chunk.get('done_reason')!r})")
+                if text:
+                    got_answer = True
+                    yield text
+
+            if not got_answer:
+                raise LLMError(f"LLM returned an empty answer (done_reason={chunk.get('done_reason')!r})")
+        finally:
+            # One entry per reply, also when it was cut off partway.
+            if log_raw:
+                logger.info("LLM raw response:\n%s", "\n".join(raw))
 
 
 def _text_from(chunk: dict) -> str:
@@ -100,12 +115,19 @@ def _text_from(chunk: dict) -> str:
     return (chunk.get("message") or {}).get("content") or ""  # Ollama
 
 
+def _is_thinking(chunk: dict) -> bool:
+    """True for a chunk that holds only the model's thinking, no answer text."""
+    choices = chunk.get("choices")
+    part = (choices[0].get("delta") if choices else chunk.get("message")) or {}
+    thinking = part.get("thinking") or part.get("reasoning") or part.get("reasoning_content")
+    return bool(thinking) and not _text_from(chunk)
+
+
 def ask_json(system: str, prompt: str):
     """Ask the LLM a question that must be answered in JSON. Tries twice."""
     for attempt in (1, 2):
         try:
             answer = "".join(stream_llm(system, [{"role": "user", "content": prompt}], for_json=True))
-            logger.info(f"\nLLM answer: {answer}")  # Debugging
             return parse_llm_json(answer)
         except (LLMError, ValueError, requests.RequestException) as exc:
             logger.warning("LLM JSON call failed (attempt %d/2): %s", attempt, exc)

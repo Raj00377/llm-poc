@@ -10,6 +10,10 @@ sys.path.insert(0, str(BASE_DIR / "app"))
 
 SECRET_KEY = os.environ["DJANGO_SECRET_KEY"]
 DEBUG      = os.environ.get("DJANGO_DEBUG", "False") == "True"
+# Developer feature: lets "/remember <fact>" in the chat save a memory directly.
+REMEMBER_COMMAND_ENABLED = os.environ.get("REMEMBER_COMMAND_ENABLED", "False") == "True"
+# Log what the background learning reads and saves (profile and memories).
+LOG_PROFILING = os.environ.get("LOG_PROFILING", "False") == "True"
 ALLOWED_HOSTS = os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost").split(",")
 
 INSTALLED_APPS = [
@@ -78,13 +82,19 @@ TEMPLATES = [{
     },
 }]
 # ── Logging ──────────────────────────────────────────
-# Show our app's INFO logs (e.g. memory ADD/UPDATE/DELETE) in the console.
+# The console shows the model's reply to the user (chat.services.llm) and errors.
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
     "handlers": {"console": {"class": "logging.StreamHandler"}},
     "loggers": {
-        "chat": {"handlers": ["console"], "level": "INFO", "propagate": False},
+        "chat": {"handlers": ["console"], "level": "WARNING", "propagate": False},
+        "chat.services.llm": {"level": "INFO", "handlers": ["console"], "propagate": False},
+        **{
+            f"chat.services.{name}": {"level": "INFO" if LOG_PROFILING else "WARNING"}
+            for name in ("analyser", "consolidation")
+        },
+        "django.server": {"handlers": ["console"], "level": "WARNING", "propagate": False},  # no line per request
     },
 }
 

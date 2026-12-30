@@ -1,7 +1,7 @@
 import {
   ActionBarPrimitive,
-  BranchPickerPrimitive,
   ComposerPrimitive,
+  ErrorPrimitive,
   MessagePrimitive,
   ThreadPrimitive,
   AuiIf,
@@ -11,19 +11,13 @@ import {
   ArrowDownIcon,
   ArrowUpIcon,
   CheckIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
   CopyIcon,
-  PencilIcon,
   RefreshCwIcon,
   SquareIcon,
-  ThumbsDownIcon,
-  ThumbsUpIcon,
 } from "lucide-react";
 import { MarkdownText } from "./MarkDownText";
 import { TooltipIconButton } from "./TooltipIconButton";
 import { Button } from "./ui/button";
-import { cn } from "../lib/utils";
 import { ThinkingIndicator } from "./assistant-ui/elements/thinking-indicator";
 
 /* ── Thread root ─────────────────────────────────────────────────── */
@@ -60,7 +54,7 @@ export function Thread({ autoFocus = true }) {
             <AuiIf condition={(s) => s.thread.isRunning}>
               <ThinkingIndicator
                 label="Thinking"
-                className="text-md"
+                className="text-base"
               />
             </AuiIf>
           </div>
@@ -103,22 +97,7 @@ function UserMessage() {
         <div className="bg-primary-accent rounded-md text-foreground peer px-4 py-2 wrap-break-word empty:hidden">
           <MessagePrimitive.Content />
         </div>
-        {/* Edit button on hover */}
-        <div className="absolute start-0 top-1/2 -translate-x-full -translate-y-1/2 pe-2 peer-empty:hidden">
-          <ActionBarPrimitive.Root
-            hideWhenRunning
-            autohide="not-last"
-            className="flex flex-col items-end"
-          >
-            <ActionBarPrimitive.Edit asChild>
-              <TooltipIconButton tooltip="Edit">
-                <PencilIcon />
-              </TooltipIconButton>
-            </ActionBarPrimitive.Edit>
-          </ActionBarPrimitive.Root>
-        </div>
       </div>
-      <BranchPicker className="col-span-full col-start-1 -me-1 justify-end" />
     </MessagePrimitive.Root>
   );
 }
@@ -135,13 +114,14 @@ function AssistantMessage() {
         <MessagePrimitive.Content components={{ Text: MarkdownText }} />
         {/* Error */}
         <MessagePrimitive.Error>
-          <div className="border-destructive bg-destructive/10 text-destructive mt-2 rounded-md border p-3 text-sm" />
+          <ErrorPrimitive.Root className="border-destructive bg-destructive/10 text-destructive mt-2 rounded-md border p-3 text-sm">
+            <ErrorPrimitive.Message />
+          </ErrorPrimitive.Root>
         </MessagePrimitive.Error>
       </div>
 
-      {/* Footer: branch picker + action bar */}
+      {/* Footer: action bar */}
       <div className="ms-2 flex items-center min-h-7.5 pt-1.5">
-        <BranchPicker />
         <AssistantActionBar />
       </div>
     </MessagePrimitive.Root>
@@ -167,57 +147,15 @@ function AssistantActionBar() {
         </TooltipIconButton>
       </ActionBarPrimitive.Copy>
 
-      <ActionBarPrimitive.FeedbackPositive asChild>
-        <TooltipIconButton
-          tooltip="Helpful"
-          className="data-[submitted=true]:bg-accent data-[submitted=true]:text-accent-foreground size-5"
-        >
-          <ThumbsUpIcon />
-        </TooltipIconButton>
-      </ActionBarPrimitive.FeedbackPositive>
-
-      <ActionBarPrimitive.FeedbackNegative asChild>
-        <TooltipIconButton
-          tooltip="Not helpful"
-          className="data-[submitted=true]:bg-accent data-[submitted=true]:text-accent-foreground size-5"
-        >
-          <ThumbsDownIcon />
-        </TooltipIconButton>
-      </ActionBarPrimitive.FeedbackNegative>
-
-      <ActionBarPrimitive.Reload asChild>
-        <TooltipIconButton tooltip="Refresh" className="size-5">
-          <RefreshCwIcon />
-        </TooltipIconButton>
-      </ActionBarPrimitive.Reload>
+      {/* Refresh replaces the reply, so only the last reply has it. */}
+      <AuiIf condition={(s) => s.message.isLast}>
+        <ActionBarPrimitive.Reload asChild>
+          <TooltipIconButton tooltip="Refresh" className="size-5">
+            <RefreshCwIcon />
+          </TooltipIconButton>
+        </ActionBarPrimitive.Reload>
+      </AuiIf>
     </ActionBarPrimitive.Root>
-  );
-}
-
-/* ── Branch picker ───────────────────────────────────────────────── */
-function BranchPicker({ className }) {
-  return (
-    <BranchPickerPrimitive.Root
-      hideWhenSingleBranch
-      className={cn(
-        "text-muted-foreground -ms-2 me-2 inline-flex items-center text-xs",
-        className,
-      )}
-    >
-      <BranchPickerPrimitive.Previous asChild>
-        <TooltipIconButton tooltip="Previous">
-          <ChevronLeftIcon />
-        </TooltipIconButton>
-      </BranchPickerPrimitive.Previous>
-      <span className="font-medium">
-        <BranchPickerPrimitive.Number /> / <BranchPickerPrimitive.Count />
-      </span>
-      <BranchPickerPrimitive.Next asChild>
-        <TooltipIconButton tooltip="Next">
-          <ChevronRightIcon />
-        </TooltipIconButton>
-      </BranchPickerPrimitive.Next>
-    </BranchPickerPrimitive.Root>
   );
 }
 
@@ -295,14 +233,9 @@ function Composer({ autoFocus }) {
         {/* Cancel */}
         <AuiIf condition={(s) => s.composer.canCancel}>
           <ComposerPrimitive.Cancel asChild>
-            <Button
-              type="button"
-              variant="default"
-              size="icon"
-              className="size-8 rounded-full"
-            >
+            <TooltipIconButton tooltip="Stop generating" variant="default" className="size-8">
               <SquareIcon className="size-4 fill-white stroke-white" />
-            </Button>
+            </TooltipIconButton>
           </ComposerPrimitive.Cancel>
         </AuiIf>
       </div>

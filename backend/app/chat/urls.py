@@ -21,5 +21,4 @@ urlpatterns = [
     # Memories
     path("memories/",               views.MemoriesView.as_view()),
     path("memories/<uuid:memory_id>/", views.MemoriesView.as_view()),
-    path("feedback/", views.FeedbackView.as_view()),
 ]

@@ -72,6 +72,8 @@ class Message(models.Model):
 
     id           = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE, related_name="messages")
+    # The id the chat screen uses for this message.
+    client_id    = models.CharField(max_length=64)
     role         = models.CharField(max_length=20, choices=ROLE_CHOICES)
     content      = models.TextField()
     created_at   = models.DateTimeField(auto_now_add=True)
@@ -79,6 +81,9 @@ class Message(models.Model):
     class Meta:
         db_table = "messages"
         ordering = ["created_at"]
+        constraints = [
+            models.UniqueConstraint(fields=["conversation", "client_id"], name="unique_client_id_per_conversation"),
+        ]
 
     def __str__(self):
         return f"[{self.role}] {self.content[:60]}"

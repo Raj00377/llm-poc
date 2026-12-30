@@ -14,10 +14,16 @@ import { MarkdownTextPrimitive } from "@assistant-ui/react-markdown"
 import remarkGfm from "remark-gfm"
 import { cn } from "../lib/utils"
 
+// Smooth streaming: text is revealed a few characters at a time instead of in chunks.
+// drainMs: time to catch up when a big chunk arrives (higher = slower, smoother; default 250).
+// maxCharIntervalMs: slowest gap between characters (default 5).
+const SMOOTH = { drainMs: 400, maxCharIntervalMs: 7 }
+
 export function MarkdownText({ className }) {
   return (
     <MarkdownTextPrimitive
       remarkPlugins={[remarkGfm]}
+      smooth={SMOOTH}
       className={cn(
         "aui-markdown prose prose-sm dark:prose-invert max-w-none",
         "prose-p:leading-relaxed prose-p:my-1",
