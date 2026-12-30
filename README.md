@@ -51,6 +51,9 @@ docker compose exec backend python manage.py test chat
 | `LLM_API_KEY` | Provider API key (leave empty for Ollama) |
 | `LLM_MODEL` | Exact model name, e.g. `gemma4:12b` or `gpt-4.1-mini` |
 | `DJANGO_SECRET_KEY`, `DJANGO_DEBUG`, `DJANGO_ALLOWED_HOSTS` | Django config |
+| `LLM_LOG_THINKING` | `True` also logs the model's thinking in the raw response (default off) |
+| `LOG_PROFILING` | `True` logs what the background learning reads and saves (default off) |
+| `REMEMBER_COMMAND_ENABLED` | `True` turns on the `/remember` chat command (default off) |
 
 To switch models or providers, change only the three `LLM_*` values. No code changes needed. See [Which models work](#which-models-work).
 
@@ -70,9 +73,8 @@ backend/
     └── services/
         ├── llm.py            talks to the LLM: stream_llm() for chat, ask_json() for background tasks
         ├── context.py        builds the system prompt from the user's profile and memories
-        ├── analyser.py       after each reply, learns tone / language / topics / facts
-        ├── consolidation.py  saves facts into memories without duplicates
-        ├── history.py        keeps the saved conversation the same as the screen
+        ├── analyser.py       after each reply, one LLM call: tone / language / topics + memory changes
+        ├── consolidation.py  applies the memory changes (add / update / delete)
         └── parsing.py        checks the LLM's JSON before anything is saved
 
 frontend/src/
@@ -118,11 +120,10 @@ User ──1:N──► Memory           fact, importance (1-10), source_conv
 | GET | `/api/auth/me/` | Current user |
 | GET / POST | `/api/conversations/` | List (newest first) / create |
 | GET / PATCH / DELETE | `/api/conversations/<uuid>/` | Messages + title / rename / delete |
-| POST | `/api/chat/<uuid>/` | Send the conversation as shown (`messages`), streams SSE response |
+| POST | `/api/chat/<uuid>/` | Send a message (`message`, `assistant_id`), streams SSE response |
 | GET / PUT | `/api/preferences/` | Read / write tone, language, extra |
 | GET | `/api/memories/` | List memories |
 | DELETE | `/api/memories/<uuid>/` | Delete a memory |
-| POST | `/api/feedback/` | Thumbs / regenerate signals |
 
 ---
 
@@ -130,34 +131,37 @@ User ──1:N──► Memory           fact, importance (1-10), source_conv
 
 1. `ChatView` returns a `StreamingHttpResponse` with `content_type="text/event-stream"`, plus `Cache-Control: no-cache` and `X-Accel-Buffering: no`.
 2. `stream_llm()` yields the answer piece by piece. The view wraps each as `data: {"token": "..."}\n\n` and ends with `data: [DONE]\n\n`. If the LLM fails, the view sends `data: {"error": "..."}`.
-3. A `finally` block saves the assistant message even if the client cancels mid-stream, then starts the background analysis (only for new messages, not for Regenerate).
+3. A `finally` block saves the assistant message even if the client cancels mid-stream, then starts the background analysis (only for new messages, not for Refresh).
 4. On the frontend, `createDjangoAdapter` is an **async generator** (`async *run`). It buffers partial SSE lines, accumulates the full text, and on every token yields `{ content: [{ type: "text", text: fullText }] }`. assistant-ui expects the *accumulated* text on each yield, not just the delta.
 
 ---
 
-## How the conversation is saved (Regenerate / Edit)
+## How the conversation is saved
 
-The chat screen can show different versions of a conversation: **Regenerate**, **Edit**, and the `< 1/2 >` arrows. So with every message the frontend sends the **whole conversation as shown** (`{"messages": [{role, content}, ...]}`), and the backend makes the database match it (`services/history.py`):
+A conversation is a simple list of messages, oldest first. There are no versions: **Refresh replaces the last reply**, and only the last reply has a Refresh button.
 
-1. Find how many messages at the start are the same in the database and on screen.
-2. Delete saved messages after that point (an old reply, or a version that was edited away).
-3. Save messages that are on screen but not saved yet (normally just the new one).
+Each message has a `client_id`: the id the chat screen (assistant-ui) gave it. With every message the frontend sends the user's message with its id, and the id for the reply:
 
-| Action | Saved before | On screen | Result |
-|---|---|---|---|
-| New message | Hi, Hello! | Hi, Hello!, **Joke?** | save "Joke?" |
-| Regenerate | Joke?, *old joke* | Joke? | delete *old joke* |
-| Edit | Hi, Hello!, Joke?, Ha | Hi, Hello!, **Poem?** | delete "Joke?" and "Ha", save "Poem?" |
+```json
+{"message": {"id": "...", "content": "Hi"}, "assistant_id": "..."}
+```
 
-The old body format `{"message": "..."}` still works and just adds the message at the end.
+The backend (`ChatView` in `views.py`) checks whether that message id is already saved:
+
+| Action | Saved |
+|---|---|
+| New message | the new user message, then its reply |
+| Refresh | the user message is already saved; when the new reply is finished, the old reply is deleted and the new one saved (no memory analysis: the message isn't new) |
+
+If the new reply fails, the old one is kept.
 
 ---
 
 ## How conversation history loads
 
-`useLocalRuntime` starts empty, so `ChatApp` first calls `loadConversation(convId)` (`GET /api/conversations/<id>/`), converts messages to `{ role, content: [{ type: "text", text }] }`, and passes them as `initialMessages`. The runtime is mounted only after history is loaded, and `ChatApp` is keyed by `convId` so switching threads remounts it.
+`ChatApp` loads `GET /api/conversations/<id>/`, which returns the messages in order, and passes them to the runtime as `initialMessages`. Each thread you open gets its own `ChatApp`, which stays mounted (hidden) when you switch away, so its reply keeps streaming. Reloading or closing the page still cuts a reply off.
 
-The LLM receives the **newest 40 messages** of the conversation (`HISTORY_LIMIT` in `views.py`), oldest first.
+The LLM receives the newest 10 messages up to the user's message (`HISTORY_LIMIT` in `views.py`), oldest first.
 
 ---
 
@@ -175,16 +179,17 @@ The LLM receives the **newest 40 messages** of the conversation (`HISTORY_LIMIT`
 
 ```
 User's message (only the user's words, never the assistant's reply)
++ their saved memories (top 50, shown with short ids 1, 2, 3…)
    │
    ▼
-LLM call 1: analyser  → tone, language, topics, facts (each with an importance)
+ONE LLM call  → tone, language, topics
+              + memory changes (ADD / UPDATE / DELETE, each fact with an importance)
    │
    ├─► save tone, language, topic counts   → user_preferences
-   │
-   └─► if any facts were found:
-         LLM call 2: consolidation          → compare with existing memories
-         save the decisions                 → memories
+   └─► apply the memory changes            → memories
 ```
+
+**Conversation titles** (`services/title.py`). A new conversation is called "New Chat". On its first message, the chat reply itself is asked to start with `<title>2–6 words</title>` (no extra LLM call). The backend takes that line off the stream (`TitleSplitter`), saves the title, and sends it at the end of the response (`data: {"title": "..."}` before `[DONE]`). The sidebar updates that thread in place, with no extra request. After every reply the sidebar also moves the thread to the top. If the model doesn't write the tag, the reply is shown unchanged and the title falls back to the first 60 characters of the message. A title the user renamed in the meantime is never overwritten. With `/remember` turned on, using it as a first message titles the chat from the message.
 
 ### 3. Importance score (1–10)
 
@@ -199,31 +204,31 @@ The LLM gives each fact a score using this scale (in the analyser prompt):
 
 The LLM writes a one-line `why` before each score, which makes the scores more consistent. The `why` is not saved.
 
-### 4. No duplicates (consolidation)
+### 4. No duplicates
 
-`consolidation.py` shows the LLM the user's existing memories (top 100) next to the new facts. For each new fact it decides:
+Because the LLM sees the saved memories in the same call, it decides for each fact in the message:
 
 | Decision | When | Example |
 |---|---|---|
-| **NOOP** | Already known, even in other words | "uses PostgreSQL" vs existing "uses Postgres" |
-| **UPDATE** | Changes an existing memory | "moved to Berlin" rewrites "Lives in Chennai" |
+| *(left out)* | Already known, even in other words | "uses PostgreSQL" vs saved "uses Postgres" |
+| **UPDATE** | Changes a saved memory (keeping details that are still true) | "moved to Bangalore" rewrites "Django developer based in Chennai" |
 | **DELETE** | Says an existing memory is no longer true | "gave up on Rust" removes "Is learning Rust" |
 | **ADD** | Nothing related exists | "is building a chatbot" |
 
 Safety checks in `parsing.py` (`clean_memory_ops`) before anything is changed:
 - Only ids from the list shown to the LLM are accepted. The LLM sees short ids (1, 2, 3…), never database ids.
 - Each memory can be changed only once per run.
-- At most one UPDATE/DELETE per new fact, so a wrong answer can never wipe the whole list.
+- At most 3 UPDATE/DELETE per message (`MAX_CHANGES`), so a wrong answer can never wipe the whole list.
 
 ### 5. When the LLM fails
 
 - `ask_json()` tries twice.
-- If consolidation still fails, the facts are added as they are (exact duplicates are still skipped), so nothing is lost.
-- Errors are logged; memory changes are logged as `memory ADD / UPDATE / DELETE`. Watch them with `docker compose logs -f backend`.
+- If it still fails, nothing is saved from that message, and the error is logged. ADD skips exact duplicates.
+- Errors are logged. The console otherwise shows only the model's raw reply to the user (`chat.services.llm`). To also see the message analysed, the profile and `memory ADD / UPDATE / DELETE`, set `LOG_PROFILING=True` in `.env`. Watch the logs with `docker compose logs -f backend`.
 
 ### 6. Explicit memories
 
-`/remember <fact>` in the chat stores a memory at importance 9 without calling the LLM.
+`/remember <fact>` in the chat stores a memory at importance 9 without calling the LLM. It's a developer feature, **off by default**: set `REMEMBER_COMMAND_ENABLED=True` in `.env` to turn it on. When off, it's treated as a normal message.
 
 ---
 
@@ -234,7 +239,7 @@ All LLM calls go through `services/llm.py`:
 | Function | Used for | Settings |
 |---|---|---|
 | `stream_llm(system, messages)` | Chat replies | Model's defaults |
-| `ask_json(system, prompt)` | Analyser and consolidation | Same answer every time (temperature 0), no hidden reasoning first (Ollama `think: false`), 2 tries |
+| `ask_json(system, prompt)` | Analyser | Same answer every time (temperature 0), no hidden reasoning first (Ollama `think: false`), 2 tries |
 
 Why the special settings for background tasks:
 - **Same answer every time:** the same message should always get the same importance score and the same decision.
@@ -257,7 +262,7 @@ Why the special settings for background tasks:
 ## Design decisions worth knowing
 
 - **Learn only from the user's own words.** Earlier versions also read the assistant's reply, and saved the assistant's own statements as "facts" about the user.
-- **Two LLM calls instead of one** (analyser, then consolidation). A 12b model does one focused task better than several combined. The second call only runs when facts were found.
+- **One background LLM call per message.** It reads the message and the top 50 saved memories, and returns the profile and the memory changes together. Tested on `gemma4:12b`: 3–6s per message, same result on repeated runs. (Earlier versions used a second call to merge facts.)
 - **Check everything the LLM returns** (`parsing.py`) before saving. A bad answer is dropped, never stored.
 - **Background threads close their own DB connection** (`connection.close()`), otherwise every message leaks a Supabase connection.
 - **Custom sidebar instead of assistant-ui's `ThreadListPrimitive`.** The primitive reads threads from the runtime's own thread-list protocol, which `useLocalRuntime` + a REST backend doesn't provide. Using it would render an empty list. Adopting it means implementing that protocol (for example via `useExternalStoreRuntime` with a thread-list adapter).
@@ -270,27 +275,30 @@ Why the special settings for background tasks:
 **Memory quality**
 - [ ] Existing memories contain junk from older versions (e.g. "AI Assistant", Hubble facts, near-duplicates). Needs a one-time cleanup command.
 - [ ] `tone` and `language` are overwritten from a single message. Require repeated evidence, or analyse every N messages.
-- [ ] Pick memories by relevance (pgvector), for the system prompt and for consolidation, instead of top-N by importance.
+- [ ] Pick memories by relevance (pgvector), for the system prompt and for the analyser, instead of top-N by importance. Memories beyond the top 50 can't be updated or deleted today.
 - [ ] Importance never changes after saving: no decay over time, no boost when a fact comes up again.
-- [ ] `/remember` memories can be updated or deleted by consolidation. Add an `is_pinned` flag if they should be locked.
+- [ ] A message that both changes a memory and asks a question (e.g. "I moved to Bangalore. Any good co-working spaces?") can produce an UPDATE plus a duplicate ADD ("Lives in Bangalore").
+- [ ] The LLM sometimes "updates" a memory to the same text. Harmless, but it uses one of the 3 allowed changes.
+- [ ] `/remember` memories can be updated or deleted by the analyser. Add an `is_pinned` flag if they should be locked.
 
 **Performance**
-- [ ] Each message with facts costs 2 extra LLM calls (~4–8s each on `gemma4:12b`) that share the GPU with chat. Analyse every few messages instead.
+- [ ] Each message costs 1 extra LLM call (~3–6s on `gemma4:12b`) that shares the GPU with chat. Analyse every few messages instead.
 - [ ] Chat replies still use `gemma4`'s hidden reasoning, so the first word takes 10–20s. Consider turning it off for chat too.
 
 **Product / privacy**
 - [ ] No UI to view or delete memories (the `/api/memories/` endpoint exists).
 - [ ] Exclude sensitive attributes (health, religion, etc.) from inference, and let explicit settings override inferred ones.
-- [ ] Remove the debug `print`s in `analyser.py` and `llm.py` (they log full prompts and user messages) before deploying.
+- [ ] The raw LLM reply is logged, including what the model says to users; consider turning it off when deployed.
 
 **Done**
 - [x] Deleted unused `components/ChatWindow.jsx` and `lib/djangoAdapter.js`.
-- [x] Regenerate / Edit saved a duplicate user message and kept the old reply in history. The backend now matches the saved conversation to the screen (`services/history.py`).
+- [x] Regenerate saved a duplicate user message and kept the old reply in history. Refresh now replaces the last reply, and only the last reply has it.
+- [ ] There is no Edit button for user messages.
 - [x] Chat history sent the *oldest* 40 messages instead of the newest.
 - [x] JSON from the LLM failed to parse when wrapped in fences; errors were silently ignored.
 - [x] Facts were extracted from assistant text, not only the user's.
 - [x] Background threads leaked DB connections.
-- [x] Duplicate memories: replaced exact-text check with LLM consolidation (ADD / UPDATE / DELETE / NOOP).
+- [x] Duplicate memories: replaced exact-text check with LLM decisions (ADD / UPDATE / DELETE), now in the same call as the profile.
 - [x] Empty LLM answers (hidden reasoning, in-stream errors) now raise a clear error and are retried.
 - [x] Removed `profession` and `expertise_level` from the profile.
 
@@ -300,4 +308,4 @@ Why the special settings for background tasks:
 
 Paste this at the start of a new chat, then add your question:
 
-> I'm working on the project described in README.md (React + Vite + assistant-ui 0.15.x frontend, Django backend, Supabase Postgres, Ollama or OpenAI-style streaming LLM, Docker Compose dev). Streaming is SSE (`data: {"token": "..."}` ... `data: [DONE]`), history loads via `initialMessages`. After each reply a background thread learns tone/language/topics/facts from the user's message, and `consolidation.py` merges facts into memories (ADD/UPDATE/DELETE/NOOP). All LLM calls go through `services/llm.py` (`stream_llm` for chat, `ask_json` for background JSON tasks). Please respect the design decisions and open items listed in the README. My question: ...
+> I'm working on the project described in README.md (React + Vite + assistant-ui 0.15.x frontend, Django backend, Supabase Postgres, Ollama or OpenAI-style streaming LLM, Docker Compose dev). Streaming is SSE (`data: {"token": "..."}` ... `data: [DONE]`), history loads as a plain message list (Refresh replaces the last reply, no versions). After each reply a background thread learns tone/language/topics/facts from the user's message, in one LLM call that also decides memory changes (ADD/UPDATE/DELETE), applied by `consolidation.py`. All LLM calls go through `services/llm.py` (`stream_llm` for chat, `ask_json` for background JSON tasks). Please respect the design decisions and open items listed in the README. My question: ...

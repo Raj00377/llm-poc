@@ -12,6 +12,8 @@
 import { useState } from "react"
 import { PlusIcon, MessageSquareIcon, Trash2Icon, LogOutIcon } from "lucide-react"
 import { cn } from "../lib/utils"
+import { TypewriterText } from "./TypewriterText"
+import { TooltipIconButton } from "./TooltipIconButton"
 
 function getCookie(name) {
   return document.cookie.split("; ").find(r => r.startsWith(name + "="))?.split("=")[1]
@@ -23,7 +25,7 @@ const MAX_WIDTH = 480
 const DEFAULT_WIDTH = 256
 
 // The thread list itself lives in App (it is also updated when a reply finishes).
-export function Sidebar({ conversations, activeConvId, onSelect, onNew, onReload, onLogout }) {
+export function Sidebar({ conversations, activeConvId, onSelect, onNew, onDelete, onReload, onLogout }) {
   const [hoveredId, setHoveredId] = useState(null)
   const [width, setWidth] = useState(DEFAULT_WIDTH)
 
@@ -50,7 +52,7 @@ export function Sidebar({ conversations, activeConvId, onSelect, onNew, onReload
       method: "DELETE", credentials: "include",
       headers: { "X-CSRFToken": getCookie("csrftoken") },
     })
-    if (id === activeConvId) onNew(null)
+    onDelete(id)
     onReload()
   }
 
@@ -118,17 +120,20 @@ export function Sidebar({ conversations, activeConvId, onSelect, onNew, onReload
                   className={cn("shrink-0", isActive ? "text-primary" : "text-color")}
                 />
                 <span className={cn("truncate", isActive ? "text-primary bg-primary-accent" : "text-color")}>
-                  {c.title || "New Thread"}
+                  <TypewriterText text={c.title || "New Thread"} />
                 </span>
               </button>
 
               {(isActive || isHovered) && (
-                <button
+                <TooltipIconButton
+                  tooltip="Delete thread"
+                  side="right"
+                  title="" // no second, browser tooltip from the row's title
                   onClick={(e) => deleteConv(e, c.id)}
-                  className="mr-1.5 flex size-6 shrink-0 items-center justify-center rounded-md text-primary hover:bg-primary-accent hover:text-red-400 transition-colors cursor-pointer border-none"
+                  className="mr-1.5 size-6 shrink-0 rounded-md text-primary hover:bg-primary-accent hover:text-red-400"
                 >
                   <Trash2Icon size={13} />
-                </button>
+                </TooltipIconButton>
               )}
             </div>
           )

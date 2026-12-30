@@ -1,3 +1,5 @@
+# Development: live reload, runs the code in your folders.
+# To run on the VM, use docker-compose.deploy.yml instead.
 services:
   backend:
     build:

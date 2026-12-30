@@ -15,14 +15,13 @@ function ChatApp({ convId, onReplyDone }) {
     [convId, onReplyDone],
   );
 
-  const { messages, send, streaming, error, loadMessages, loading } =
-    useChat(convId);
+  const { messages, loadMessages, loading } = useChat();
 
   useEffect(() => {
     if (convId) loadMessages(convId);
   }, [convId]);
 
-  if (loading)
+  if (loading || !messages)
     return (
       <div className="flex flex-1 justify-center items-center">
         <LoadingSpinner className={"size-7"} />
@@ -33,9 +32,7 @@ function ChatApp({ convId, onReplyDone }) {
 }
 
 function ChatRuntime({ adapter, messages }) {
-  const runtime = useLocalRuntime(adapter, {
-    initialMessages: messages,
-  });
+  const runtime = useLocalRuntime(adapter, { initialMessages: messages });
 
   return (
     <AssistantRuntimeProvider runtime={runtime}>
@@ -49,6 +46,26 @@ export default function App() {
   const { user, loading, login, register, logout } = useAuth();
   const [convId, setConvId] = useState(null);
   const [conversations, setConversations] = useState([]);
+  // Threads opened so far. Their chat panels stay mounted (hidden), so a reply
+  // keeps streaming while you look at another thread.
+  const [openIds, setOpenIds] = useState([]);
+
+  const selectConv = useCallback((id) => {
+    setConvId(id);
+    setOpenIds((ids) => (ids.includes(id) ? ids : [...ids, id]));
+  }, []);
+
+  // Removing a panel also stops its reply.
+  const closeConv = (id) => {
+    setOpenIds((ids) => ids.filter((i) => i !== id));
+    if (id === convId) setConvId(null);
+  };
+
+  const signOut = () => {
+    setOpenIds([]);
+    setConvId(null);
+    logout();
+  };
 
   const loadConversations = useCallback(async () => {
     const res = await fetch("/api/conversations/", { credentials: "include" });
@@ -88,17 +105,24 @@ export default function App() {
       <Sidebar
         conversations={conversations}
         activeConvId={convId}
-        onSelect={setConvId}
-        onNew={setConvId}
+        onSelect={selectConv}
+        onNew={selectConv}
+        onDelete={closeConv}
         onReload={loadConversations}
-        onLogout={logout}
+        onLogout={signOut}
       />
 
       {/* Main chat area */}
       <main className="flex flex-1 flex-col overflow-hidden">
-        {convId ? (
-          <ChatApp key={convId} convId={convId} onReplyDone={handleReplyDone} />
-        ) : (
+        {openIds.map((id) => (
+          <div
+            key={id}
+            className={id === convId ? "flex min-h-0 flex-1 flex-col" : "hidden"}
+          >
+            <ChatApp convId={id} onReplyDone={handleReplyDone} />
+          </div>
+        ))}
+        {!convId && (
           <div className="flex flex-1 flex-col items-center justify-center gap-4 text-[#555]">
             <span className="text-5xl">✦</span>
             <p className="text-base font-medium text-color">
