@@ -5,6 +5,7 @@ import tailwindcss from "@tailwindcss/vite";
 export default defineConfig(({ mode }) => {
   // Load env file based on `mode` in the current working directory.
   const env = loadEnv(mode, process.cwd(), "");
+  const apiPrefix = env.VITE_API_PREFIX || "/llm-poc-api";
 
   return {
         plugins: [react(), tailwindcss()],
@@ -17,7 +18,7 @@ export default defineConfig(({ mode }) => {
       host: env.VITE_DEV_HOST || "0.0.0.0",
       port: Number(env.VITE_DEV_PORT) || 5173,
       proxy: {
-        "/llm-poc-api": {
+        [apiPrefix]: {
           target: env.VITE_API_PROXY_TARGET || "http://backend:8000",
           changeOrigin: true,
           secure: true,

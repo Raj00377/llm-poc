@@ -1,5 +1,5 @@
 // src/constants/routes.js
-export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "/llm-poc-api";
+export const API_BASE_URL = import.meta.env.VITE_API_PREFIX || "/llm-poc-api";
 
 export const API_ROUTES = {
   AUTH_ME: `${API_BASE_URL}/auth/me/`,
