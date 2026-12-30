@@ -13,6 +13,7 @@ import { useState } from "react"
 import { PlusIcon, MessageSquareIcon, Trash2Icon, LogOutIcon } from "lucide-react"
 import { cn } from "../lib/utils"
 import { TypewriterText } from "./TypewriterText"
+import { TooltipIconButton } from "./TooltipIconButton"
 
 function getCookie(name) {
   return document.cookie.split("; ").find(r => r.startsWith(name + "="))?.split("=")[1]
@@ -124,12 +125,15 @@ export function Sidebar({ conversations, activeConvId, onSelect, onNew, onDelete
               </button>
 
               {(isActive || isHovered) && (
-                <button
+                <TooltipIconButton
+                  tooltip="Delete thread"
+                  side="right"
+                  title="" // no second, browser tooltip from the row's title
                   onClick={(e) => deleteConv(e, c.id)}
-                  className="mr-1.5 flex size-6 shrink-0 items-center justify-center rounded-md text-primary hover:bg-primary-accent hover:text-red-400 transition-colors cursor-pointer border-none"
+                  className="mr-1.5 size-6 shrink-0 rounded-md text-primary hover:bg-primary-accent hover:text-red-400"
                 >
                   <Trash2Icon size={13} />
-                </button>
+                </TooltipIconButton>
               )}
             </div>
           )

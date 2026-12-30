@@ -233,14 +233,9 @@ function Composer({ autoFocus }) {
         {/* Cancel */}
         <AuiIf condition={(s) => s.composer.canCancel}>
           <ComposerPrimitive.Cancel asChild>
-            <Button
-              type="button"
-              variant="default"
-              size="icon"
-              className="size-8 rounded-full"
-            >
+            <TooltipIconButton tooltip="Stop generating" variant="default" className="size-8">
               <SquareIcon className="size-4 fill-white stroke-white" />
-            </Button>
+            </TooltipIconButton>
           </ComposerPrimitive.Cancel>
         </AuiIf>
       </div>
