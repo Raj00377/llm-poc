@@ -12,6 +12,7 @@
 import { useState } from "react"
 import { PlusIcon, MessageSquareIcon, Trash2Icon, LogOutIcon } from "lucide-react"
 import { cn } from "../lib/utils"
+import { API_ROUTES } from "../constants/routes";
 
 function getCookie(name) {
   return document.cookie.split("; ").find(r => r.startsWith(name + "="))?.split("=")[1]
@@ -36,7 +37,7 @@ export function Sidebar({ conversations, activeConvId, onSelect, onNew, onReload
   }
 
   const newChat = async () => {
-    const res  = await fetch("/llm-poc-api/conversations/", {
+    const res  = await fetch(API_ROUTES.CONVERSATIONS, {
       method: "POST", credentials: "include",
       headers: { "X-CSRFToken": getCookie("csrftoken") },
     })
@@ -46,7 +47,7 @@ export function Sidebar({ conversations, activeConvId, onSelect, onNew, onReload
 
   const deleteConv = async (e, id) => {
     e.stopPropagation()
-    await fetch(`/llm-poc-api/conversations/${id}/`, {
+    await fetch(API_ROUTES.CONVERSATION_DETAIL(id), {
       method: "DELETE", credentials: "include",
       headers: { "X-CSRFToken": getCookie("csrftoken") },
     })

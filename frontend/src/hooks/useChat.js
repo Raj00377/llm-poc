@@ -1,4 +1,5 @@
 import { useState, useCallback } from "react"
+import { API_ROUTES } from "@/constants/routes";
 
 function getCookie(name) {
   return document.cookie
@@ -16,7 +17,7 @@ export function useChat(convId) {
   // Load existing messages for a conversation
   const loadMessages = useCallback(async (id) => {
     setLoading(true);
-    const res  = await fetch(`/llm-poc-api/conversations/${id}/`)
+    const res  = await fetch(API_ROUTES.CONVERSATION_DETAIL(id))
     const data = await res.json()
     setMessages(
       data.messages.map((m) => ({ id:m.id, role: m.role, content: [{type: "text", text:m.content}] }))
@@ -36,7 +37,7 @@ export function useChat(convId) {
       setStreaming(true)
 
       try {
-        const res = await fetch(`/llm-poc-api/chat/${convId}/`, {
+        const res = await fetch(API_ROUTES.CHAT_DETAIL(convId), {
           method:  "POST",
           headers: {
             "Content-Type": "application/json",

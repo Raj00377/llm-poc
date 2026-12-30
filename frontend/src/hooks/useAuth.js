@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react"
+import { API_ROUTES } from "@/constants/routes"; // Uses your '@' alias from vite.
 
 function getCookie(name) {
   return document.cookie
@@ -12,14 +13,14 @@ export function useAuth() {
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    fetch("/llm-poc-api/auth/me/", { credentials: "include" })
+    fetch(API_ROUTES.AUTH_ME, { credentials: "include" })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => setUser(data))
       .finally(() => setLoading(false))
   }, [])
 
   const login = async (username, password) => {
-    const res = await fetch("/llm-poc-api/auth/login/", {
+    const res = await fetch(API_ROUTES.AUTH_LOGIN, {
       method:  "POST",
       headers: {
         "Content-Type": "application/json",
@@ -34,7 +35,7 @@ export function useAuth() {
   }
 
   const logout = async () => {
-    await fetch("/llm-poc-api/auth/logout/", {
+    await fetch(API_ROUTES.AUTH_LOGOUT, {
       method:      "POST",
       credentials: "include",
       headers: { "X-CSRFToken": getCookie("csrftoken") },

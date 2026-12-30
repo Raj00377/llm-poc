@@ -7,6 +7,7 @@ import { useAuth } from "./hooks/useAuth";
 import { createDjangoAdapter } from "./lib/djangoRuntime";
 import { useChat } from "./hooks/useChat";
 import { LoadingSpinner } from "#components/assistant-ui/elements/Loader";
+import { API_ROUTES } from "./constants/routes";
 
 /* ── Per-conversation chat panel ─────────────────────────────────── */
 function ChatApp({ convId, onReplyDone }) {
@@ -51,7 +52,7 @@ export default function App() {
   const [conversations, setConversations] = useState([]);
 
   const loadConversations = useCallback(async () => {
-    const res = await fetch("/llm-poc-api/conversations/", { credentials: "include" });
+    const res = await fetch(API_ROUTES.CONVERSATIONS, { credentials: "include" });
     const data = await res.json();
     setConversations(data.conversations || []);
   }, []);
