@@ -7,6 +7,7 @@ import { useAuth } from "./hooks/useAuth";
 import { createDjangoAdapter } from "./lib/djangoRuntime";
 import { useChat } from "./hooks/useChat";
 import { LoadingSpinner } from "#components/assistant-ui/elements/Loader";
+import { API_ROUTES } from "./constants/routes";
 
 /* ── Per-conversation chat panel ─────────────────────────────────── */
 function ChatApp({ convId, onReplyDone }) {
@@ -43,7 +44,7 @@ function ChatRuntime({ adapter, messages }) {
 
 /* ── Root app ────────────────────────────────────────────────────── */
 export default function App() {
-  const { user, loading, login, register, logout } = useAuth();
+  const { user, loading, login, logout } = useAuth();
   const [convId, setConvId] = useState(null);
   const [conversations, setConversations] = useState([]);
   // Threads opened so far. Their chat panels stay mounted (hidden), so a reply
@@ -68,7 +69,7 @@ export default function App() {
   };
 
   const loadConversations = useCallback(async () => {
-    const res = await fetch("/api/conversations/", { credentials: "include" });
+    const res = await fetch(API_ROUTES.CONVERSATIONS, { credentials: "include" });
     const data = await res.json();
     setConversations(data.conversations || []);
   }, []);
@@ -97,7 +98,7 @@ export default function App() {
       </div>
     );
 
-  if (!user) return <AuthPage onLogin={login} onRegister={register} />;
+  if (!user) return <AuthPage onLogin={login} />;
 
   return (
     <div className="flex h-screen overflow-hidden chat-bg">

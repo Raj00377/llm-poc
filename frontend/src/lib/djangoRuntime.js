@@ -1,3 +1,4 @@
+import { API_ROUTES } from "@/constants/routes";
 
 function getCookie(name) {
   return document.cookie
@@ -21,7 +22,7 @@ export function createDjangoAdapter(convId, onDone) {
         .map((c) => c.text)
         .join("");
 
-      const response = await fetch(`/api/chat/${convId}/`, {
+      const response = await fetch(API_ROUTES.CHAT_DETAIL(convId), {
         method: "POST",
         headers: {
           "Content-Type": "application/json",

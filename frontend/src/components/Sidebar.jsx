@@ -14,6 +14,7 @@ import { PlusIcon, MessageSquareIcon, Trash2Icon, LogOutIcon } from "lucide-reac
 import { cn } from "../lib/utils"
 import { TypewriterText } from "./TypewriterText"
 import { TooltipIconButton } from "./TooltipIconButton"
+import { API_ROUTES } from "../constants/routes";
 
 function getCookie(name) {
   return document.cookie.split("; ").find(r => r.startsWith(name + "="))?.split("=")[1]
@@ -38,7 +39,7 @@ export function Sidebar({ conversations, activeConvId, onSelect, onNew, onDelete
   }
 
   const newChat = async () => {
-    const res  = await fetch("/api/conversations/", {
+    const res  = await fetch(API_ROUTES.CONVERSATIONS, {
       method: "POST", credentials: "include",
       headers: { "X-CSRFToken": getCookie("csrftoken") },
     })
@@ -48,7 +49,7 @@ export function Sidebar({ conversations, activeConvId, onSelect, onNew, onDelete
 
   const deleteConv = async (e, id) => {
     e.stopPropagation()
-    await fetch(`/api/conversations/${id}/`, {
+    await fetch(API_ROUTES.CONVERSATION_DETAIL(id), {
       method: "DELETE", credentials: "include",
       headers: { "X-CSRFToken": getCookie("csrftoken") },
     })

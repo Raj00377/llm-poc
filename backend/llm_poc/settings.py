@@ -50,7 +50,10 @@ DATABASES = {
         "PASSWORD": os.environ["DB_PASSWORD"],
         "HOST":     os.environ["DB_HOST"],
         "PORT":     os.environ.get("DB_PORT", "5432"),
-        "OPTIONS":  {"sslmode": "require"},  # Supabase requires SSL
+        "OPTIONS":  {
+              "sslmode": "require",
+              "options": "-c search_path=llm_poc",
+        },
     }
 }
 
@@ -94,3 +97,9 @@ LOGGING = {
         "django.server": {"handlers": ["console"], "level": "WARNING", "propagate": False},  # no line per request
     },
 }
+
+AUTH_USER_MODEL = "chat.User"
+
+AUTHENTICATION_BACKENDS = [
+    "chat.authentication.PrimaryUserBackend",
+]

@@ -1,4 +1,5 @@
 import { useState, useCallback } from "react"
+import { API_ROUTES } from "@/constants/routes";
 
 // Loads a saved conversation as a list of messages, oldest first.
 export function useChat() {
@@ -7,7 +8,7 @@ export function useChat() {
 
   const loadMessages = useCallback(async (id) => {
     setLoading(true)
-    const res = await fetch(`/api/conversations/${id}/`, { credentials: "include" })
+    const res = await fetch(API_ROUTES.CONVERSATION_DETAIL(id), { credentials: "include" })
     const data = await res.json()
     setMessages(
       data.messages.map((m) => ({ id: m.id, role: m.role, content: [{ type: "text", text: m.content }] })),

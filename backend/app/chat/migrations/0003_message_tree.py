@@ -22,7 +22,7 @@ def link_existing_messages(apps, schema_editor):
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("chat", "0002_remove_userpreference_profession"),
+        ("chat", "0002_update_user_deletion_constraints"),
     ]
 
     operations = [
